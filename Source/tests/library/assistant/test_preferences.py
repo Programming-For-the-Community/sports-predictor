@@ -35,6 +35,13 @@ def test_load_reads_every_page_newest_first_and_skips_empty_text():
     assert memory.asked[1]["nextToken"] == "t"
 
 
+def test_load_takes_the_sentence_out_of_the_strategys_json_record():
+    stored = '{"context":"Viewing reports","preference":"Numerical summaries should be presented in tabular form","categories":["tables"]}'
+    memory = PagedMemory([{"memoryRecordSummaries": [_record("1", stored), _record("2", '["not", "an object"]')]}])
+
+    assert preferences.load(memory, "m", "abc") == ["Numerical summaries should be presented in tabular form", '["not", "an object"]']
+
+
 def test_a_failed_read_leaves_no_preferences():
     class Broken:
         def list_memory_records(self, **kwargs):

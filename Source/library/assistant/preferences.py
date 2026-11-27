@@ -11,6 +11,7 @@ Reads are best-effort: a failure leaves the answer without preferences.
 """
 from __future__ import annotations
 
+import json
 import logging
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,19 @@ def _records(memory, memory_id: str, sub: str, limit: int | None) -> list[dict]:
         kwargs["nextToken"] = page["nextToken"]
 
 
+def _text(record: dict) -> str:
+    """The preference sentence: the strategy stores a JSON object
+    ({"context", "preference", "categories"}); any other text is kept as is."""
+    text = ((record.get("content") or {}).get("text") or "").strip()
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return text
+    if isinstance(parsed, dict) and isinstance(parsed.get("preference"), str):
+        return parsed["preference"].strip()
+    return text
+
+
 def load(memory, memory_id: str, sub: str) -> list[str]:
     """The user's preference texts, newest first."""
     try:
@@ -44,7 +58,7 @@ def load(memory, memory_id: str, sub: str) -> list[str]:
         logger.exception("Preferences not read")
         return []
     records.sort(key=lambda r: str(r.get("createdAt", "")), reverse=True)
-    return [text for r in records if (text := ((r.get("content") or {}).get("text") or "").strip())]
+    return [text for r in records if (text := _text(r))]
 
 
 def forget(memory, memory_id: str, sub: str) -> int:

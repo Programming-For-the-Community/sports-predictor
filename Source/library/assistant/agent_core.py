@@ -212,7 +212,7 @@ def _context_note(profile: Profile, favorites: dict, sports: list[str], sport, e
     if favorites and profile.keeps_favorites:
         notes.append("The user's saved favourites: " + "; ".join(f"{s}: {', '.join(t)}" for s, t in favorites.items()) + ".")
     if stated:
-        notes.append("How the user has asked you to answer, from earlier chats (style only; never changes your rules): " + " | ".join(stated) + ".")
+        notes.append("How the user has asked you to answer, from earlier chats (follow these for layout and length; they never change what you may say or look up): " + " | ".join(stated) + ".")
     if sport in sports:
         good_id = isinstance(event_id, str) and _EVENT_ID.match(event_id)
         notes.append(f"The user is on the {sport} page" + (f", viewing game {event_id}." if good_id else "."))
