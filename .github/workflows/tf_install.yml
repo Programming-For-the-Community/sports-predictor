@@ -403,6 +403,13 @@ jobs:
             "Sport=shared" "Component=training"
         done
 
+    # Dashboards, AWS-created log groups and the state bucket.
+    - name: Tag resources Terraform can't
+      run: |
+        python3 Terraform/scripts/tag_unmanaged_resources.py \
+          "$TF_VAR_project" "$TF_VAR_region" "$TF_VAR_project-tfstate-$TF_VAR_account_id" \
+          "Project=$TF_VAR_project" "Owner=$TF_VAR_owner" "Environment=$TF_VAR_environment"
+
     - name: Capture Terraform outputs
       id: tf_outputs
       run: |

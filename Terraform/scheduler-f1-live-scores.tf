@@ -1,8 +1,7 @@
 # Invokes the f1_live_scores Lambda every 3 minutes to refresh its
-# live-timing cache. Runs unconditionally year-round -- the cheap/
-# expensive split (whether any race is actually live right now) lives
-# entirely in application code (live_scores.refresh's own state.type.state
-# check against ESPN's real response), not here. Slower cadence than
+# live-timing cache. Runs unconditionally year-round -- a tick with no
+# race or Sprint near its date is one small DynamoDB query and no ESPN
+# call (live_scores._race_near). Slower cadence than
 # PGA's own 1-minute poll: F1's single full-season scoreboard call is
 # heavier (~25 events x up to 7 competitions each) than PGA's own
 # per-tournament leaderboard fetch, and a race's own running order changes

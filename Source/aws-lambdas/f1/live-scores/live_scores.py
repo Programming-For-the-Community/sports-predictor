@@ -38,13 +38,10 @@ have no relationship to Jolpica's at all:
      library/normalize/f1.py's merge_qualifying_into_event; this project
      has no live-qualifying display concept to feed).
 
-Much simpler polling-window design than PGA's own: ESPN's full-season
-scoreboard call already returns every competition's own real status in
-ONE request, so there's no separate per-event candidate-discovery step --
-this Lambda just fetches that one response every tick and reads
-status.type.state directly off it, instead of first discovering which
-tournaments are in range and then fetching each one's own leaderboard
-separately the way PGA's live-scores has to.
+ESPN's full-season scoreboard call returns every competition's own real
+status in ONE request, so there's no per-event candidate fetching -- a
+tick only checks that a stored race or Sprint is near its date
+(_race_near), then makes that one call and reads status.type.state off it.
 
 A session's cache entry is kept fresh for as long as our own storage
 still calls this event "scheduled" -- not just for a fixed buffer after
@@ -72,6 +69,13 @@ LIVE_SCORES_CACHE_KEY = "f1/cache/live-scores/latest.json"
 # "tolerate a couple of missed/late ticks" reasoning PGA's own STALE_AFTER
 # uses.
 STALE_AFTER = timedelta(minutes=10)
+
+# A tick calls ESPN only when a still-"scheduled" race or Sprint is dated
+# inside this window around the UTC date. The days back cover a result
+# ingest hasn't stored yet; the day ahead covers a date that differs
+# between UTC and the circuit's own clock.
+POLL_DAYS_BACK = 7
+POLL_DAYS_AHEAD = 1
 
 # Only these ESPN competition types have a corresponding stored event of
 # our own at all -- see this module's own docstring.
@@ -141,6 +145,15 @@ def _event_ids_by_date_and_type(storage, sport: str) -> dict[tuple[str, str], st
     return lookup
 
 
+def _race_near(storage, sport: str, now: datetime) -> bool:
+    today = now.date()
+    return bool(storage.get_all_events(
+        sport, status="scheduled",
+        since_date=(today - timedelta(days=POLL_DAYS_BACK)).isoformat(),
+        until_date=(today + timedelta(days=POLL_DAYS_AHEAD)).isoformat(),
+    ))
+
+
 def _get_cache(s3, bucket: str) -> dict | None:
     try:
         response = s3.get_object(Bucket=bucket, Key=LIVE_SCORES_CACHE_KEY, ExpectedBucketOwner=get_account_id())
@@ -176,9 +189,9 @@ def _competition_participants(
 
 def refresh(storage, s3, bucket: str, client, sport: str, season: int) -> dict:
     """Called on every LiveScoreRefresh tick (scheduler-f1-live-scores.tf).
-    Always fetches the full-season scoreboard -- see this module's own
-    docstring for why there's no cheaper candidate-discovery step to skip
-    that call with, the way PGA's own refresh() has.
+    Outside a race's own window (_race_near) it skips the full-season
+    scoreboard call and leaves the cache to go stale, which reads as no
+    live events.
 
     A session's cache entry is kept up to date for as long as our own
     storage still has this event as "scheduled" -- NOT just for a fixed
@@ -198,6 +211,9 @@ def refresh(storage, s3, bucket: str, client, sport: str, season: int) -> dict:
     (from the stored event itself) takes over from there, so this cache
     doesn't need to keep serving ESPN's copy any longer."""
     now = datetime.now(timezone.utc)
+    if not _race_near(storage, sport, now):
+        logger.info("No F1 race near today -- skipping ESPN call")
+        return {"polled": 0}
 
     scoreboard = client.get_scoreboard(season)
     espn_events = scoreboard.get("events", [])
@@ -266,7 +282,7 @@ def get_live_scores(s3, bucket: str) -> dict:
 
     fetched_at = datetime.fromisoformat(cache["fetched_at"])
     if datetime.now(timezone.utc) - fetched_at > STALE_AFTER:
-        logger.warning("F1 live-scores cache is stale (fetched_at=%s) -- serving empty", cache["fetched_at"])
+        logger.info("F1 live-scores cache is stale (fetched_at=%s) -- serving empty", cache["fetched_at"])
         return {"events": {}}
 
     return {"events": cache.get("events", {})}

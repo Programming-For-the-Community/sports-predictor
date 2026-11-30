@@ -43,6 +43,10 @@ POLL_START_BEFORE_KICKOFF = timedelta(minutes=15)
 # as "unknown" rather than trust it. Read by get_live_scores below.
 STALE_AFTER = timedelta(minutes=5)
 
+# An unchanged cache with no game in progress is rewritten this often, not
+# every tick -- soon enough to miss a tick or two before STALE_AFTER.
+IDLE_REWRITE_AFTER = timedelta(minutes=3)
+
 # Eastern event dates refresh reads scheduled events for, around today -- a
 # game started last night or not yet ingested as final, through one that
 # starts just after midnight.
@@ -66,6 +70,14 @@ def put_cache(s3, bucket: str, cache_key: str, payload: dict) -> None:
     )
 
 
+def _put_if_due(s3, bucket: str, cache_key: str, events: dict, previous: dict, now: datetime) -> None:
+    """Writes the cache unless no game is in progress, nothing changed and
+    the stored copy is younger than IDLE_REWRITE_AFTER."""
+    idle = not any(state.get("live") for state in events.values())
+    if idle and events == previous.get("events") and "fetched_at" in previous:
+        if now - datetime.fromisoformat(previous["fetched_at"]) < IDLE_REWRITE_AFTER:
+            return
+    put_cache(s3, bucket, cache_key, {"fetched_at": now.isoformat(), "events": events})
 
 
 def candidate_events(scheduled_events: list[dict], now: datetime, already_completed: set[str]) -> list[dict]:
@@ -197,7 +209,7 @@ def refresh(
     candidates = candidate_events(scheduled_events, now, already_completed)
     if not candidates:
         if carried_over:
-            put_cache(s3, bucket, cache_key, {"fetched_at": now.isoformat(), "events": carried_over})
+            _put_if_due(s3, bucket, cache_key, carried_over, previous, now)
         else:
             logger.info("No events in a live-poll window -- skipping ESPN call")
         return {"polled": len(carried_over)}
@@ -212,7 +224,7 @@ def refresh(
         live_event_ids, client, sport, compound_key_splits, boxscore_max_workers, events_out, parse_boxscore,
     )
 
-    put_cache(s3, bucket, cache_key, {"fetched_at": now.isoformat(), "events": events_out})
+    _put_if_due(s3, bucket, cache_key, events_out, previous, now)
     logger.info("Refreshed live state for %d event(s)", len(events_out))
     return {"polled": len(events_out)}
 

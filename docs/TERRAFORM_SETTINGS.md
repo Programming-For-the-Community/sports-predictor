@@ -59,7 +59,7 @@ one reaches Terraform as an empty string and the plan fails (the workflow's
 | `assistant_daily_limit_public` | `ASSISTANT_DAILY_LIMIT_PUBLIC` | `50` | Questions per user per day, 1 to 1000 |
 | `assistant_daily_limit_admin` | `ASSISTANT_DAILY_LIMIT_ADMIN` | `300` | Questions per admin per day, 1 to 5000 |
 | `assistant_evaluation_sampling_percentage` | `ASSISTANT_EVALUATION_SAMPLING_PERCENTAGE` | `10` | Share of sessions scored, 0.01 to 100 (~$0.07 per scored turn) |
-| `monthly_limit` | `MONTHLY_LIMIT` | `30` | Whole-project monthly budget (USD) |
+| `monthly_limit` | `MONTHLY_LIMIT` | `45` | Whole-project monthly budget (USD) |
 
 ## 3. Default only (edit `Terraform/variables.tf`)
 

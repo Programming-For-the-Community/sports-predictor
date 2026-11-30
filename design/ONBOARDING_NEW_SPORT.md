@@ -67,7 +67,7 @@ Nothing to add per sport: the assistant's tool definitions, favourites and sport
 - [ ] Serving reads module, predict/predict-read/live-scores Lambdas
 - [ ] Every Terraform file in the per-sport set above, `Sport` tag added to `TAGGING_STRATEGY.md`, path prefix added to `cloudfront.tf`
 - [ ] `iam-eventbridge-invoke.tf`'s `InvokeDirectLambdaJobs` statement includes this sport's `predict`/`predict-read`/`live-scores`/`schedule-sync` ARNs (see "Common pitfalls" below)
-- [ ] `cloudwatch-alarms.tf`'s `alarm_all_sports` (and `alarm_schedule_sync_sports`, if this sport has schedule-sync) includes the new sport
+- [ ] `cloudwatch-alarms.tf`'s `alarm_all_sports` includes the new sport
 - [ ] CI workflows created and wired into `app_deploy.yml`
 - [ ] `sport_config.dart`'s `kSports` entry added with `active: true`, `id` matching the backend route prefix exactly
 - [ ] Android app: weekly-report day added to `model_report.dart`'s `reportWeekday`; top-picks builder added if it's a new field-event shape; `RELEASE_NOTES.txt` updated

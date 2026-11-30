@@ -25,7 +25,12 @@ resource "aws_dynamodb_table" "predictions" {
     type = "S"
   }
 
-  deletion_protection_enabled = var.environment == "production"
+  # A pre-game row can't be recomputed once the game is played.
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  deletion_protection_enabled = true
 
   tags = merge(local.common_tags, {
     Sport     = "shared"

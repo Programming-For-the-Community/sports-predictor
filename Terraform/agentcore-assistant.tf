@@ -107,7 +107,7 @@ resource "aws_dynamodb_table" "assistant" {
     enabled = true
   }
 
-  deletion_protection_enabled = var.environment == "production"
+  deletion_protection_enabled = true
 
   tags = local.assistant_tags
 }

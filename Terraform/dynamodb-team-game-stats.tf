@@ -41,7 +41,7 @@ resource "aws_dynamodb_table" "team_game_stats" {
     projection_type = "ALL"
   }
 
-  deletion_protection_enabled = var.environment == "production"
+  deletion_protection_enabled = true
 
   tags = merge(local.common_tags, {
     Sport     = "shared"

@@ -2,7 +2,7 @@
 # alarm_actions (cloudwatch-alarms.tf) -- no SNS topic existed anywhere in
 # this stack before. Warning-tier alarms deliberately have no
 # alarm_actions at all; they only ever show up on
-# cloudwatch-dashboard-alerts.tf, not in your inbox.
+# cloudwatch-dashboard-platform.tf, not in your inbox.
 resource "aws_sns_topic" "ops_alerts" {
   name = "${var.project}-ops-alerts"
 

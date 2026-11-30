@@ -1,9 +1,21 @@
-# Backend infrastructure health: API Gateway, DynamoDB, Step Functions,
+# Alerts and backend infrastructure health: every alarm, the watch charts
+# (signals that never email anyone), then API Gateway, DynamoDB, Step Functions,
 # ECS/Fargate, and security & access (WAF, API access logs, CloudFront
 # edge logs, VPC flow logs). Merges what were 4 separate dashboards
 # (api-gateway, dynamodb, step-functions, ecs-fargate) into one.
 locals {
   dynamodb_dashboard_table_prefix = "${var.project}-"
+
+  platform_dashboard_alarm_arns = [
+    aws_cloudwatch_metric_alarm.predict_errors.arn,
+    aws_cloudwatch_metric_alarm.predict_read_errors.arn,
+    aws_cloudwatch_metric_alarm.predict_duration_p99.arn,
+    aws_cloudwatch_metric_alarm.api_gateway_5xx.arn,
+    aws_cloudwatch_metric_alarm.dynamodb_system_errors.arn,
+    aws_cloudwatch_metric_alarm.training_orchestrator_failed.arn,
+    aws_cloudwatch_metric_alarm.training_orchestrator_timed_out.arn,
+    aws_cloudwatch_metric_alarm.assistant_failures.arn,
+  ]
 }
 
 resource "aws_cloudwatch_dashboard" "platform" {
@@ -11,15 +23,122 @@ resource "aws_cloudwatch_dashboard" "platform" {
 
   dashboard_body = jsonencode({
     widgets = [
-      # --- API Gateway ---
+      # --- Alerts ---
       {
         type       = "text", x = 0, y = 0, width = 24, height = 1
+        properties = { markdown = "## Alerts -- emailed to ${var.alert_email}" }
+      },
+      {
+        type = "alarm", x = 0, y = 1, width = 24, height = 4
+        properties = {
+          title  = "Alarms"
+          alarms = local.platform_dashboard_alarm_arns
+        }
+      },
+      {
+        type       = "text", x = 0, y = 5, width = 24, height = 1
+        properties = { markdown = "## Watch -- charts only, never emailed. Anything above a red line needs a look" }
+      },
+      {
+        type = "metric", x = 0, y = 6, width = 8, height = 6
+        properties = {
+          region = var.region, title = "Background Lambda errors by stage", view = "timeSeries", period = 300
+          metrics = [for i, stage in ["ingest", "normalize", "live-scores", "schedule-sync"] :
+            [{ expression = "SUM(SEARCH('{AWS/Lambda,FunctionName} MetricName=\"Errors\" ${var.project}- ${stage}', 'Sum', 300))", id = "errors${i}", label = stage }]
+          ]
+          annotations = { horizontal = [{ value = 1, label = "Any error", color = "#d62728" }] }
+        }
+      },
+      {
+        type = "metric", x = 8, y = 6, width = 8, height = 6
+        properties = {
+          region = var.region, title = "Lambda throttles by stage", view = "timeSeries", period = 300
+          metrics = [for i, stage in ["ingest", "normalize", "live-scores", "schedule-sync", "predict"] :
+            [{ expression = "SUM(SEARCH('{AWS/Lambda,FunctionName} MetricName=\"Throttles\" ${var.project}- ${stage}', 'Sum', 300))", id = "throttles${i}", label = stage }]
+          ]
+          annotations = { horizontal = [{ value = 1, label = "Any throttle", color = "#d62728" }] }
+        }
+      },
+      {
+        type = "metric", x = 16, y = 6, width = 8, height = 6
+        properties = {
+          region      = var.region, title = "Predict and predict-read p99 (ms)", view = "timeSeries", period = 300
+          metrics     = [[{ expression = "SEARCH('{AWS/Lambda,FunctionName} MetricName=\"Duration\" ${var.project}- predict', 'p99', 300)", id = "predict_p99" }]]
+          annotations = { horizontal = [{ value = local.predict_duration_alarm_ms, label = "480 s (alarm)", color = "#d62728" }] }
+        }
+      },
+      {
+        type = "metric", x = 0, y = 12, width = 8, height = 6
+        properties = {
+          region = var.region, title = "DynamoDB throttles (tables and indexes)", view = "timeSeries", period = 300
+          metrics = [
+            [{ expression = "SEARCH('{AWS/DynamoDB,TableName,Operation} MetricName=\"ThrottledRequests\" ${local.dynamodb_dashboard_table_prefix}', 'Sum', 300)", id = "throttled_tables" }],
+            [{ expression = "SEARCH('{AWS/DynamoDB,TableName,GlobalSecondaryIndexName} ThrottleEvents ${local.dynamodb_dashboard_table_prefix}', 'Sum', 300)", id = "throttled_indexes" }],
+          ]
+          annotations = { horizontal = [{ value = 1, label = "Any throttle", color = "#d62728" }] }
+        }
+      },
+      {
+        type = "metric", x = 8, y = 12, width = 8, height = 6
+        properties = {
+          region = var.region, title = "API 4XX rate (%)", view = "timeSeries", period = 300
+          metrics = [
+            ["AWS/ApiGateway", "4XXError", "ApiName", aws_api_gateway_rest_api.main.name, "Stage", aws_api_gateway_stage.main.stage_name, { stat = "Sum", id = "err4xx", visible = false }],
+            ["AWS/ApiGateway", "Count", "ApiName", aws_api_gateway_rest_api.main.name, "Stage", aws_api_gateway_stage.main.stage_name, { stat = "Sum", id = "requests", visible = false }],
+            [{ expression = "(err4xx / requests) * 100", id = "rate4xx", label = "4XX rate" }],
+          ]
+          annotations = { horizontal = [{ value = 20, label = "20%", color = "#d62728" }] }
+        }
+      },
+      {
+        type = "metric", x = 16, y = 12, width = 8, height = 6
+        properties = {
+          region = var.region, title = "API latency p99 (ms)", view = "timeSeries", period = 300
+          metrics = [
+            ["AWS/ApiGateway", "Latency", "ApiName", aws_api_gateway_rest_api.main.name, "Stage", aws_api_gateway_stage.main.stage_name, { stat = "p99", label = "p99" }],
+          ]
+          annotations = { horizontal = [{ value = 3000, label = "3 s", color = "#d62728" }] }
+        }
+      },
+      {
+        type = "metric", x = 0, y = 18, width = 8, height = 6
+        properties = {
+          # CloudFront metrics only exist in us-east-1.
+          region = "us-east-1", title = "CloudFront 5xx rate (%)", view = "timeSeries", period = 300
+          metrics = [
+            ["AWS/CloudFront", "5xxErrorRate", "DistributionId", aws_cloudfront_distribution.main.id, "Region", "Global", { stat = "Average", label = "5xx rate" }],
+          ]
+          annotations = { horizontal = [{ value = 1, label = "1%", color = "#d62728" }] }
+        }
+      },
+      {
+        type = "metric", x = 8, y = 18, width = 8, height = 6
+        properties = {
+          region = var.region, title = "Assistant questions blocked per hour", view = "timeSeries", period = 3600
+          metrics = [for agent in keys(local.assistant_agents) :
+            [local.assistant_metric_namespace, "Turns", "agent", agent, "outcome", "blocked", { stat = "Sum", label = agent }]
+          ]
+          annotations = { horizontal = [{ value = 20, label = "20 an hour", color = "#d62728" }] }
+        }
+      },
+      {
+        type = "metric", x = 16, y = 18, width = 8, height = 6
+        properties = {
+          region      = var.region, title = "Assistant tool and producer errors", view = "timeSeries", period = 300
+          metrics     = [for fn in local.assistant_lambdas : ["AWS/Lambda", "Errors", "FunctionName", fn, { stat = "Sum", label = trimprefix(fn, "${var.project}-") }]]
+          annotations = { horizontal = [{ value = 1, label = "Any error", color = "#d62728" }] }
+        }
+      },
+
+      # --- API Gateway ---
+      {
+        type       = "text", x = 0, y = 24, width = 24, height = 1
         properties = { markdown = "## API Gateway" }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 1
+        y      = 25
         width  = 12
         height = 6
         properties = {
@@ -36,7 +155,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 12
-        y      = 1
+        y      = 25
         width  = 12
         height = 6
         properties = {
@@ -54,7 +173,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 0
-        y      = 7
+        y      = 31
         width  = 12
         height = 6
         properties = {
@@ -72,7 +191,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 12
-        y      = 7
+        y      = 31
         width  = 12
         height = 6
         properties = {
@@ -90,13 +209,13 @@ resource "aws_cloudwatch_dashboard" "platform" {
 
       # --- DynamoDB ---
       {
-        type       = "text", x = 0, y = 13, width = 24, height = 1
+        type       = "text", x = 0, y = 37, width = 24, height = 1
         properties = { markdown = "## DynamoDB" }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 14
+        y      = 38
         width  = 12
         height = 6
         properties = {
@@ -111,7 +230,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 12
-        y      = 14
+        y      = 38
         width  = 12
         height = 6
         properties = {
@@ -126,7 +245,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 0
-        y      = 20
+        y      = 44
         width  = 12
         height = 6
         properties = {
@@ -135,13 +254,13 @@ resource "aws_cloudwatch_dashboard" "platform" {
           view    = "timeSeries"
           stacked = false
           period  = 300
-          metrics = [[{ expression = "SEARCH('{AWS/DynamoDB,TableName} ThrottledRequests ${local.dynamodb_dashboard_table_prefix}', 'Sum', 300)", id = "throttled_all" }]]
+          metrics = [[{ expression = "SEARCH('{AWS/DynamoDB,TableName,Operation} ThrottledRequests ${local.dynamodb_dashboard_table_prefix}', 'Sum', 300)", id = "throttled_all" }]]
         }
       },
       {
         type   = "metric"
         x      = 12
-        y      = 20
+        y      = 44
         width  = 12
         height = 6
         properties = {
@@ -149,13 +268,13 @@ resource "aws_cloudwatch_dashboard" "platform" {
           title   = "Throttled requests total (bar)"
           view    = "bar"
           period  = 300
-          metrics = [[{ expression = "SEARCH('{AWS/DynamoDB,TableName} ThrottledRequests ${local.dynamodb_dashboard_table_prefix}', 'Sum', 300)", id = "throttled_bar" }]]
+          metrics = [[{ expression = "SEARCH('{AWS/DynamoDB,TableName,Operation} ThrottledRequests ${local.dynamodb_dashboard_table_prefix}', 'Sum', 300)", id = "throttled_bar" }]]
         }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 26
+        y      = 50
         width  = 24
         height = 6
         properties = {
@@ -164,19 +283,19 @@ resource "aws_cloudwatch_dashboard" "platform" {
           view    = "timeSeries"
           stacked = false
           period  = 300
-          metrics = [[{ expression = "SEARCH('{AWS/DynamoDB,TableName} SuccessfulRequestLatency ${local.dynamodb_dashboard_table_prefix}', 'Average', 300)", id = "latency_all" }]]
+          metrics = [[{ expression = "SEARCH('{AWS/DynamoDB,TableName,Operation} SuccessfulRequestLatency ${local.dynamodb_dashboard_table_prefix}', 'Average', 300)", id = "latency_all" }]]
         }
       },
 
       # --- Step Functions ---
       {
-        type       = "text", x = 0, y = 33, width = 24, height = 1
+        type       = "text", x = 0, y = 57, width = 24, height = 1
         properties = { markdown = "## Step Functions" }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 34
+        y      = 58
         width  = 12
         height = 6
         properties = {
@@ -196,7 +315,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 12
-        y      = 34
+        y      = 58
         width  = 12
         height = 6
         properties = {
@@ -216,7 +335,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 0
-        y      = 40
+        y      = 64
         width  = 12
         height = 6
         properties = {
@@ -234,7 +353,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 12
-        y      = 40
+        y      = 64
         width  = 12
         height = 6
         properties = {
@@ -252,13 +371,13 @@ resource "aws_cloudwatch_dashboard" "platform" {
 
       # --- ECS / Fargate ---
       {
-        type       = "text", x = 0, y = 47, width = 24, height = 1
+        type       = "text", x = 0, y = 71, width = 24, height = 1
         properties = { markdown = "## ECS / Fargate" }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 48
+        y      = 72
         width  = 12
         height = 6
         properties = {
@@ -276,7 +395,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 12
-        y      = 48
+        y      = 72
         width  = 12
         height = 6
         properties = {
@@ -294,7 +413,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 0
-        y      = 54
+        y      = 78
         width  = 24
         height = 6
         properties = {
@@ -311,13 +430,13 @@ resource "aws_cloudwatch_dashboard" "platform" {
       },
       # --- Security & access ---
       {
-        type       = "text", x = 0, y = 60, width = 24, height = 1
+        type       = "text", x = 0, y = 84, width = 24, height = 1
         properties = { markdown = "## Security & access" }
       },
       {
         type   = "metric"
         x      = 0
-        y      = 61
+        y      = 85
         width  = 12
         height = 6
         properties = {
@@ -338,7 +457,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "metric"
         x      = 12
-        y      = 61
+        y      = 85
         width  = 12
         height = 6
         properties = {
@@ -356,7 +475,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "log"
         x      = 0
-        y      = 67
+        y      = 91
         width  = 12
         height = 6
         properties = {
@@ -373,7 +492,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "log"
         x      = 12
-        y      = 67
+        y      = 91
         width  = 12
         height = 6
         properties = {
@@ -392,7 +511,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "log"
         x      = 0
-        y      = 73
+        y      = 97
         width  = 12
         height = 6
         properties = {
@@ -410,7 +529,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "log"
         x      = 12
-        y      = 73
+        y      = 97
         width  = 12
         height = 6
         properties = {
@@ -430,7 +549,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "log"
         x      = 0
-        y      = 79
+        y      = 103
         width  = 12
         height = 6
         properties = {
@@ -448,7 +567,7 @@ resource "aws_cloudwatch_dashboard" "platform" {
       {
         type   = "log"
         x      = 12
-        y      = 79
+        y      = 103
         width  = 12
         height = 6
         properties = {

@@ -25,7 +25,7 @@ resource "aws_lambda_function" "ncaambb_predict" {
   # 30) makes a smaller budget riskier here, not safer.
   timeout = 600
 
-  memory_size = 3008
+  memory_size = 2048
 
   environment {
     variables = {

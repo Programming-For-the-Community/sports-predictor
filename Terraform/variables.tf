@@ -42,7 +42,7 @@ variable "waf_rate_limit_per_ip" {
 variable "monthly_limit" {
   description = "Whole-project monthly budget limit in USD"
   type        = string
-  default     = "30"
+  default     = "45"
   nullable    = false
 }
 

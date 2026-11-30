@@ -101,6 +101,26 @@ class TestEventIdsByDateAndType:
         assert lookup[("2026-05-24", "sprint")] == "2026-5-sprint"
 
 
+class TestRaceNear:
+    def test_asks_only_for_scheduled_events_around_the_date(self):
+        storage = MagicMock()
+        storage.get_all_events.return_value = [_field_event("2026-23", "2026-12-06", [], status="scheduled")]
+
+        assert live_scores._race_near(storage, "f1", datetime(2026, 12, 6, 13, tzinfo=timezone.utc)) is True
+        storage.get_all_events.assert_called_once_with(
+            "f1", status="scheduled", since_date="2026-11-29", until_date="2026-12-07",
+        )
+
+    def test_nothing_in_the_window_skips_espn_and_the_cache(self):
+        storage, s3, client = MagicMock(), MagicMock(), MagicMock()
+        storage.get_all_events.return_value = []
+
+        assert live_scores.refresh(storage, s3, "bucket", client, "f1", 2026) == {"polled": 0}
+        client.get_scoreboard.assert_not_called()
+        s3.put_object.assert_not_called()
+
+
+@patch.object(live_scores, "_race_near", new=lambda storage, sport, now: True)
 class TestRefresh:
     def _storage(self, roster_event, scheduled_events=()):
         """roster_event is the one already-COMPLETED field race

@@ -328,8 +328,8 @@ footer{
     <span><b>3</b> serving Lambda types</span>
     <span><b>EC2</b> Spot/on-demand training fleet</span>
     <span><b>2</b> AI assistant agents</span>
-    <span><b>4</b> CloudWatch dashboards</span>
-    <span><b>29</b> alarms</span>
+    <span><b>3</b> CloudWatch dashboards</span>
+    <span><b>8</b> alarms</span>
   </div>
 </header>
 
@@ -706,7 +706,7 @@ footer{
   <div class="flow">
     <div class="stage"><div class="stage-label">Signals</div><div class="stage-body"><div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="name">Turn log lines</div><div class="desc">one JSON line per finished turn in the runtime log group (14 days)</div></div></div><div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-xray"/></svg></div><div class="card-txt"><div class="name">GenAI spans</div><div class="desc">hand-instrumented, via CloudWatch Transaction Search</div></div></div></div></div>
     <div class="connector"><svg viewBox="0 0 26 16"><path d="M0 8H22M16 2L22 8L16 14" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-    <div class="stage"><div class="stage-label">Scored &amp; watched</div><div class="stage-body"><div class="card ml compact"><div class="badge ml sm"><svg><use href="#i-bedrock"/></svg></div><div class="card-txt"><div class="name">AgentCore Evaluations</div><div class="desc">10% of sessions: Faithfulness, Helpfulness, Tool selection accuracy + a public-scope LLM judge</div></div></div><div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="name">Assistant dashboard + 4 alarms</div><div class="desc">turn failures (email) &middot; guardrail-block spike &middot; tool errors &middot; producer errors</div></div></div></div></div>
+    <div class="stage"><div class="stage-label">Scored &amp; watched</div><div class="stage-body"><div class="card ml compact"><div class="badge ml sm"><svg><use href="#i-bedrock"/></svg></div><div class="card-txt"><div class="name">AgentCore Evaluations</div><div class="desc">10% of sessions: Faithfulness, Helpfulness, Tool selection accuracy + a public-scope LLM judge</div></div></div><div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="name">Assistant dashboard + 1 alarm</div><div class="desc">turn failures (email); guardrail blocks, tool and producer errors are charts</div></div></div></div></div>
   </div>
 
   <div class="note">
@@ -727,8 +727,8 @@ footer{
   </div>
 
   <div class="stat-strip">
-    <div class="stat"><b>4</b><span>CloudWatch dashboards</span></div>
-    <div class="stat"><b>29</b><span>alarms, 22 concerns</span></div>
+    <div class="stat"><b>3</b><span>CloudWatch dashboards</span></div>
+    <div class="stat"><b>8</b><span>alarms, all emailed</span></div>
     <div class="stat"><b>3</b><span>X-Ray traced resources</span></div>
     <div class="stat"><b>2</b><span>AWS Budgets (total + per-sport)</span></div>
   </div>
@@ -763,24 +763,23 @@ footer{
     </div>
   </div>
 
-  <div class="panel-head" style="margin-top:22px;"><h3 style="font-size:15px;font-weight:650;">4 CloudWatch dashboards</h3></div>
+  <div class="panel-head" style="margin-top:22px;"><h3 style="font-size:15px;font-weight:650;">3 CloudWatch dashboards</h3></div>
   <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px;">
-    <div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="name">Alerts</div><div class="desc">every alarm at a glance, critical vs. warning tier</div></div></div>
     <div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="name">Application</div><div class="desc">Lambda invocations / errors / duration / throttles &middot; viewer analytics &middot; blocked traffic &middot; geo panels &middot; users &middot; Android app downloads + installed versions</div></div></div>
-    <div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="name">Platform</div><div class="desc">API Gateway &middot; DynamoDB &middot; Step Functions &middot; ECS / Fargate &middot; security &amp; access</div></div></div>
+    <div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="name">Platform</div><div class="desc">alarms &middot; watch charts &middot; API Gateway &middot; DynamoDB &middot; Step Functions &middot; ECS / Fargate &middot; security &amp; access</div></div></div>
     <div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="name">Assistant</div><div class="desc">questions &amp; outcomes &middot; runtimes &middot; model tokens &middot; guardrail interventions &middot; tool + producer Lambdas &middot; turn-log views &middot; evaluation scores</div></div></div>
   </div>
 
   <div class="flow" style="margin-top:26px;">
     <div class="stage" style="min-width:280px;">
-      <div class="stage-label">29 alarms, 22 concerns</div>
+      <div class="stage-label">8 alarms</div>
       <div class="stage-body">
-        <div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="desc">Lambda errors / throttles / duration &middot; DynamoDB throttles &middot; orchestrator failed/timed-out &middot; API Gateway 4xx/5xx/latency &middot; CloudFront 5xx &middot; assistant turn failures / guardrail-block spike / tool + producer errors</div></div></div>
+        <div class="card observability compact"><div class="badge observability sm"><svg><use href="#i-cloudwatch"/></svg></div><div class="card-txt"><div class="desc">predict + predict-read errors &middot; predict duration &middot; DynamoDB system errors &middot; training orchestrator failed/timed-out &middot; API Gateway 5xx &middot; assistant turn failures</div></div></div>
       </div>
     </div>
     <div class="connector"><svg viewBox="0 0 26 16"><path d="M0 8H22M16 2L22 8L16 14" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/></svg></div>
     <div class="stage">
-      <div class="stage-label">Critical only</div>
+      <div class="stage-label">Every alarm</div>
       <div class="stage-body">
         <div class="card integration compact"><div class="badge integration sm"><svg><use href="#i-sns"/></svg></div><div class="card-txt"><div class="name">SNS: ops-alerts</div></div></div>
       </div>
@@ -789,7 +788,7 @@ footer{
     <div class="stage">
       <div class="stage-label">Notification</div>
       <div class="stage-body">
-        <div class="card external compact"><div class="badge external sm"><svg><use href="#i-sns"/></svg></div><div class="card-txt"><div class="name">Email</div><div class="desc">Warning-tier: dashboard only, no email</div></div></div>
+        <div class="card external compact"><div class="badge external sm"><svg><use href="#i-sns"/></svg></div><div class="card-txt"><div class="name">Email</div><div class="desc">everything else is a chart on Platform</div></div></div>
       </div>
     </div>
   </div>

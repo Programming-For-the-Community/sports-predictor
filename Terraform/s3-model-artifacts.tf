@@ -62,6 +62,21 @@ resource "aws_s3_bucket_lifecycle_configuration" "model_artifacts" {
     }
   }
 
+  # Rewritten many times a day and rebuilt on a miss, so old versions are
+  # only kept long enough to look into a recent change.
+  rule {
+    id     = "expire-noncurrent-predictions-cache"
+    status = "Enabled"
+
+    filter {
+      prefix = "predictions-cache/"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 3
+    }
+  }
+
   rule {
     id     = "expire-serving-features"
     status = "Enabled"

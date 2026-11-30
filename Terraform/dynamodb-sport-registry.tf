@@ -12,7 +12,7 @@ resource "aws_dynamodb_table" "sport_registry" {
     type = "S"
   }
 
-  deletion_protection_enabled = var.environment == "production"
+  deletion_protection_enabled = true
 
   tags = merge(local.common_tags, {
     Sport     = "shared"

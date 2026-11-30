@@ -23,7 +23,7 @@ resource "aws_lambda_function" "ncaafb_predict" {
   # Not on the API Gateway request path (fired async).
   timeout = 600
 
-  memory_size = 3008
+  memory_size = 2048
 
   environment {
     variables = {

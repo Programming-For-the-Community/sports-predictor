@@ -55,6 +55,11 @@ resource "aws_cloudwatch_log_delivery_source" "cloudfront_edge_access_logs" {
   name         = "${var.project}-cloudfront-edge-access"
   log_type     = "ACCESS_LOGS"
   resource_arn = aws_cloudfront_distribution.main.arn
+
+  tags = merge(local.common_tags, {
+    Sport     = "shared"
+    Component = "frontend"
+  })
 }
 
 resource "aws_cloudwatch_log_delivery_destination" "cloudfront_edge_access_logs" {
@@ -66,6 +71,11 @@ resource "aws_cloudwatch_log_delivery_destination" "cloudfront_edge_access_logs"
   delivery_destination_configuration {
     destination_resource_arn = aws_cloudwatch_log_group.cloudfront_edge_access_logs.arn
   }
+
+  tags = merge(local.common_tags, {
+    Sport     = "shared"
+    Component = "frontend"
+  })
 }
 
 resource "aws_cloudwatch_log_delivery" "cloudfront_edge_access_logs" {
@@ -84,4 +94,9 @@ resource "aws_cloudwatch_log_delivery" "cloudfront_edge_access_logs" {
     "cs-uri-query", "sc-status", "x-edge-result-type",
     "x-edge-detailed-result-type", "cs(User-Agent)",
   ]
+
+  tags = merge(local.common_tags, {
+    Sport     = "shared"
+    Component = "frontend"
+  })
 }
