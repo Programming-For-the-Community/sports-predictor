@@ -3,7 +3,7 @@
 # reader is CloudFront, via the origin access control in cloudfront.tf.
 resource "aws_s3_bucket" "frontend" {
   bucket        = local.frontend_bucket
-  force_destroy = false
+  force_destroy = var.allow_destroy
 
   tags = merge(local.common_tags, {
     Sport     = "shared"

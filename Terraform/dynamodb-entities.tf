@@ -30,7 +30,7 @@ resource "aws_dynamodb_table" "entities" {
     projection_type = "ALL"
   }
 
-  deletion_protection_enabled = true
+  deletion_protection_enabled = !var.allow_destroy
 
   tags = merge(local.common_tags, {
     Sport     = "shared"

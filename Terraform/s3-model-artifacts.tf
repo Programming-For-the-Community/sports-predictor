@@ -7,7 +7,7 @@
 # counter across every model a sport has.
 resource "aws_s3_bucket" "model_artifacts" {
   bucket        = local.model_artifacts_bucket
-  force_destroy = false
+  force_destroy = var.allow_destroy
 
   tags = merge(local.common_tags, {
     Sport     = "shared"

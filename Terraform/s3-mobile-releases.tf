@@ -9,7 +9,7 @@
 # never the frontend's 404-to-index.html fallback.
 resource "aws_s3_bucket" "mobile_releases" {
   bucket        = local.mobile_releases_bucket
-  force_destroy = false
+  force_destroy = var.allow_destroy
 
   tags = merge(local.common_tags, {
     Sport     = "shared"

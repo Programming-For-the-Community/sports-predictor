@@ -107,7 +107,7 @@ resource "aws_dynamodb_table" "assistant" {
     enabled = true
   }
 
-  deletion_protection_enabled = true
+  deletion_protection_enabled = !var.allow_destroy
 
   tags = local.assistant_tags
 }

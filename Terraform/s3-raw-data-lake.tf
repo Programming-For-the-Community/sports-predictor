@@ -7,7 +7,7 @@
 # matching the convention used for the Terraform state backend bucket.
 resource "aws_s3_bucket" "raw_data_lake" {
   bucket        = local.raw_bucket_name
-  force_destroy = false
+  force_destroy = var.allow_destroy
 
   tags = merge(local.common_tags, {
     Sport     = "shared"

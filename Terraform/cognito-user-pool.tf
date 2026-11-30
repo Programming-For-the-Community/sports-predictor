@@ -12,7 +12,7 @@
 resource "aws_cognito_user_pool" "main" {
   name = "${var.project}-users"
 
-  deletion_protection = "ACTIVE"
+  deletion_protection = var.allow_destroy ? "INACTIVE" : "ACTIVE"
 
   admin_create_user_config {
     allow_admin_create_user_only = true

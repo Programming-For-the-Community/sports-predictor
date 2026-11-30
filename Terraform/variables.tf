@@ -32,6 +32,14 @@ variable "alert_email" {
   nullable    = false
 }
 
+# Set only by the AWS Teardown workflow (.github/workflows/tf_destroy.yml).
+variable "allow_destroy" {
+  description = "Lifts deletion protection on the DynamoDB tables and the Cognito user pool, and lets a destroy empty the S3 buckets."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "waf_rate_limit_per_ip" {
   description = "Requests one client IP may make through CloudFront per 5 minutes before the WAF answers 429"
   type        = number
