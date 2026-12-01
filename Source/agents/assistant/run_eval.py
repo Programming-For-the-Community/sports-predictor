@@ -11,6 +11,9 @@ Run inside the agent image so the SDK versions match the runtime:
     -e PYTHONPATH=/src:/app/packages assistant-agent:local \\
     python agents/assistant/run_eval.py --public-runtime <id> --admin-runtime <id>
 
+<profile> assumes the sports-predictor-assistant-eval-runner role
+(Terraform/iam-assistant-eval-runner.tf), so the spend counts as this project's.
+
 Results are written to eval-results.json in the working directory (-w).
 --model <bedrock model id> tries another model with the same runtimes'
 settings, no deploy needed; --sample N runs N cases spread across the set.

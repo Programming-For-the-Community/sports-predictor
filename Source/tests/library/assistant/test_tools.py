@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from library.assistant import admin_tools, cost_snapshot, date_ranges, public_tools, tool_specs, traffic
+from library.assistant import admin_tools, cost_snapshot, cost_tools, date_ranges, metric_tools, public_tools, tool_specs, traffic
 from library.assistant.settings import ToolSettings
 
 SPORTS = ["f1", "nba", "ncaafb", "ncaambb", "nfl", "nhl", "pga"]
@@ -192,7 +192,12 @@ def traffic_s3(fake_s3):
 
 @pytest.fixture(autouse=True)
 def _fixed_today():
-    with patch.object(date_ranges, "today", return_value=TODAY):
+    # cost_tools and metric_tools import today by name, so each holds its own reference.
+    with (
+        patch.object(date_ranges, "today", return_value=TODAY),
+        patch.object(cost_tools, "today", return_value=TODAY),
+        patch.object(metric_tools, "today", return_value=TODAY),
+    ):
         yield
 
 

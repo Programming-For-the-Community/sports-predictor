@@ -41,18 +41,16 @@ Do these in order.
 
 Tags can't fix the table above. A cost category assigns charges by service as well as by tag, costs nothing, and can be used as a budget filter. Put it in the shared-infrastructure repository beside cost allocation tag activation, because it applies to the whole account.
 
-- [ ] Create a cost category named `Project`, effective 2026-12-01. Starting it earlier would assign doc-analysis's share to this project. Rules run in order and the first match wins:
+- [ ] Deploy the cost category named `Project` (`cost_categories.tf` in the shared-infrastructure repository). Rules run in order and the first match wins:
 
 | Order | Value | Rule |
 |---|---|---|
-| 1 | `doc-analysis-app` | Tag `Project` = `doc-analysis-app` |
-| 2 | `grpc-starter` | Tag `Project` = `AWS gRPC Starter - NodeJS/Flutter` |
-| 3 | `net-watch` | Tag `Project` = `net-watch` |
-| 4 | `sports-predictor` | Tag `Project` = `sports-predictor`, or tag `iamPrincipal/Project` = `sports-predictor` |
-| 5 | `sports-predictor` | Service is CloudWatch, Amazon Bedrock, Claude Haiku 4.5 (Bedrock Edition), Bedrock AgentCore, Cost Explorer or ECR |
+| 1 | Each project | Tag `Project`, or tag `iamPrincipal/Project` on the caller |
+| 2 | `sports-predictor` | Service is CloudWatch, ECR, Bedrock AgentCore or Cost Explorer |
+| 3 | `ai-unattributed` | Any Bedrock call left over, from a caller with no project tag |
 | Default | `shared` | Route 53, domain registration, AWS Config and anything else |
 
-Rule 5 is right only while no other project uses those services. The two gRPC images in ECR are about 3% of the registry.
+Rule 2 is right only while no other project uses those services. The two gRPC images in ECR are about 3% of the registry.
 
 - [ ] In [budgets.tf](../Terraform/budgets.tf), change the project budget's filter to the cost category: `name = "CostCategory"`, `values = ["Project$sports-predictor"]` (build the string with `format`, as the file does now).
 - [x] Monthly limit: the default is now $45. A `MONTHLY_LIMIT` GitHub variable overrides it, so check that none is still set to 30. Expected spend, counting everything above, is about $36 to $39 a month once the November 30 changes deploy.
@@ -73,9 +71,12 @@ Rule 5 is right only while no other project uses those services. The two gRPC im
 
 These can't be tagged or cost nothing, so they are left alone: EventBridge schedules (their group is tagged), API Gateway methods and resources, Cognito app clients, CloudFront functions and policies, inline IAM policies, WAF associations, the VPC's default route table, security group and network ACL, and Lambda-managed network interfaces.
 
-## 4. Tag the identity used for evals
+## 4. Run evals as their own role
 
-- [ ] Add `Project = sports-predictor` to the IAM user that runs `run_eval.py`. Eval runs on the assistant's model were billed with no project: $0.61 of its $0.82 in November. Skip this if that user works on several projects, since all its Bedrock calls would count here.
+Eval runs were billed to the IAM user that started them, with no project: $0.61 of the assistant model's $0.82 in November. Don't tag that user, because it makes other Bedrock calls too.
+
+- [x] Role `sports-predictor-assistant-eval-runner` (`Terraform/iam-assistant-eval-runner.tf`), tagged to this project.
+- [ ] Add an AWS profile that assumes it (`role_arn`, `source_profile`, `region`) and pass that as `AWS_PROFILE` to `run_eval.py`. Only calls made from then on are counted.
 
 ## 5. Config and documentation to correct
 
