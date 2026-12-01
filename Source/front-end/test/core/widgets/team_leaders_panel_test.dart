@@ -13,6 +13,11 @@ Finder _styled(String text, Color color) => find.byWidgetPredicate(
       (widget) => widget is Text && widget.data == text && widget.style?.color == color,
     );
 
+const _basketballStats = {
+  'scoring': 'points', 'rebounding': 'rebounds', 'assists': 'assists',
+  'threes': 'three_pointers_made', 'steals': 'steals', 'blocks': 'blocks',
+};
+
 /// team_leaders_panel.dart picks its category set per sport and lays each
 /// category out as a table: stat names across the top, one row per player
 /// (or, for a comparison on a phone, an actual row over a model row).
@@ -132,6 +137,46 @@ void main() {
       expect(find.text('PTS'), findsOneWidget);
       expect(find.text('27'), findsOneWidget);
       expect(find.byType(TdDots), findsNothing);
+    });
+
+    for (final sport in ['nba', 'ncaambb']) {
+      testWidgets('$sport lists threes, steals and blocks after assists, to one decimal', (tester) async {
+        const leaders = EventLeaders(
+          home: TeamLeaders({
+            'assists': [PlayerStatLine(entityId: '1', name: 'Passer', stats: {'assists': 6.7})],
+            'threes': [PlayerStatLine(entityId: '2', name: 'Shooter', stats: {'three_pointers_made': 2.9})],
+            'steals': [PlayerStatLine(entityId: '3', name: 'Thief', stats: {'steals': 1.46})],
+            'blocks': [PlayerStatLine(entityId: '4', name: 'Big', stats: {'blocks': 0.73})],
+          }),
+          away: TeamLeaders({}),
+        );
+
+        await tester.pumpWidget(wrap(TeamLeadersPanel(sport: sport, homeAbbr: 'HOM', awayAbbr: 'AWY', leaders: leaders)));
+
+        final tops = [for (final title in ['ASSISTS', '3-POINTERS', 'STEALS', 'BLOCKS']) tester.getTopLeft(find.text(title)).dy];
+        expect(tops, [...tops]..sort());
+        for (final text in ['3PM', 'STL', 'BLK', '7', '2.9', '1.5', '0.7']) {
+          expect(find.text(text), findsOneWidget);
+        }
+      });
+    }
+
+    testWidgets('threes compare a whole actual with a one-decimal model and gap', (tester) async {
+      const comparison = EventLeadersComparison(
+        home: TeamLeadersComparison({
+          'threes': [PlayerStatLineComparison(entityId: '1', name: 'Shooter', predicted: {'three_pointers_made': 3.68}, actual: {'three_pointers_made': 2})],
+          'steals': [PlayerStatLineComparison(entityId: '2', name: 'Thief', predicted: {'steals': 1.02}, actual: {'steals': 1})],
+        }),
+        away: TeamLeadersComparison({}),
+      );
+
+      await tester.pumpWidget(wrap(const TeamLeadersComparisonPanel(sport: 'nba', homeAbbr: 'HOU', awayAbbr: 'LAL', comparison: comparison)));
+
+      expect(_styled('2', AppColors.ink), findsOneWidget);
+      expect(_styled('3.7', AppColors.cyan), findsOneWidget);
+      expect(find.text('−1.7'), findsOneWidget);
+      expect(_styled('1.0', AppColors.cyan), findsOneWidget);
+      expect(find.text('0'), findsOneWidget);
     });
 
     testWidgets('ncaambb uses the same basketball category set as nba', (tester) async {
@@ -360,8 +405,8 @@ void main() {
     const cases = {
       'nfl': {'passing': 'passing_yards', 'rushing': 'rushing_yards', 'receiving': 'receiving_yards', 'sacks': 'defensive_sacks'},
       'ncaafb': {'passing': 'passing_yards', 'rushing': 'rushing_yards', 'receiving': 'receiving_yards', 'sacks': 'defensive_sacks'},
-      'nba': {'scoring': 'points', 'rebounding': 'rebounds', 'assists': 'assists'},
-      'ncaambb': {'scoring': 'points', 'rebounding': 'rebounds', 'assists': 'assists'},
+      'nba': _basketballStats,
+      'ncaambb': _basketballStats,
       'nhl': {'scoring': 'goals', 'shooting': 'shots_total', 'physical': 'hits', 'goaltending': 'saves'},
     };
     // A different count per category, so a cap on any one of them would show.

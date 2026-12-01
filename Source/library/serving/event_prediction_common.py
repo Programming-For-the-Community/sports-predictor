@@ -84,13 +84,15 @@ BASKETBALL_LEADER_CATEGORY_STATS = {
     "rebounding": ["rebounds"],
     "assists": ["assists"],
 }
-# Predicted and recorded so the scorecard can grade them, but not returned
-# as leader lists. Keys match basketball_live.PROP_ONLY_VOLUME_STATS.
-BASKETBALL_PROP_ONLY_CATEGORY_STATS = {
+# Every candidate is scored and recorded, so the scorecard grades them all,
+# but only the top BASKETBALL_SHORT_LIST_SIZE are returned. Keys match
+# basketball_live.SHORT_LIST_VOLUME_STATS.
+BASKETBALL_SHORT_LIST_CATEGORY_STATS = {
+    "threes": ["three_pointers_made"],
     "steals": ["steals"],
     "blocks": ["blocks"],
-    "threes": ["three_pointers_made"],
 }
+BASKETBALL_SHORT_LIST_SIZE = 3
 
 
 def _score_and_record_leader(
@@ -151,14 +153,14 @@ def basketball_predict_event_leaders(
     storage, s3, predictions_table, event_key_value: str, sport: str, events: list[dict] | None = None,
 ) -> dict | None:
     """The `leaders` block for nba/ncaambb -- scoring/rebounding/assists
-    leaders per team, each always a list (no leader is inherently singular
-    in basketball). Best-effort: a failure here is logged and returns None
+    leaders per team plus shorter threes/steals/blocks lists, each always a
+    list (no leader is inherently singular in basketball). Best-effort: a failure here is logged and returns None
     rather than failing predict_event."""
     storage = RequestMemoStorage(storage)
     try:
         candidates = live_features.build_live_event_leader_candidates(
             storage, sport, event_key_value, events=events,
-            volume_stats={**basketball_live.LEADER_VOLUME_STATS, **basketball_live.PROP_ONLY_VOLUME_STATS},
+            volume_stats={**basketball_live.LEADER_VOLUME_STATS, **basketball_live.SHORT_LIST_VOLUME_STATS},
         )
     except Exception:
         logger.exception("Failed to build leader candidates for %s", event_key_value)
@@ -178,14 +180,11 @@ def basketball_predict_event_leaders(
         # returning, descending, missing-stat rows (no promoted model)
         # last rather than crashing.
         result = {}
-        for category in BASKETBALL_LEADER_CATEGORY_STATS:
-            primary_stat = BASKETBALL_LEADER_CATEGORY_STATS[category][0]
-            scored = [score(row, BASKETBALL_LEADER_CATEGORY_STATS[category]) for row in team_candidates[category]]
+        for category, stats in {**BASKETBALL_LEADER_CATEGORY_STATS, **BASKETBALL_SHORT_LIST_CATEGORY_STATS}.items():
+            primary_stat = stats[0]
+            scored = [score(row, stats) for row in team_candidates.get(category, [])]
             scored.sort(key=lambda row, primary_stat=primary_stat: row.get(primary_stat, float("-inf")), reverse=True)
-            result[category] = scored
-        for category, stats in BASKETBALL_PROP_ONLY_CATEGORY_STATS.items():
-            for row in team_candidates.get(category, []):
-                score(row, stats)
+            result[category] = scored[:BASKETBALL_SHORT_LIST_SIZE] if category in BASKETBALL_SHORT_LIST_CATEGORY_STATS else scored
         return result
 
     return {"home": team_leaders(candidates["home"]), "away": team_leaders(candidates["away"])}

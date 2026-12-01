@@ -24,7 +24,7 @@ from library.serving import bracket_projection
 from library.serving.bracket_simulation import BracketSimulation, RealPostseason, elo_rules, measured_home_edge
 from library.serving import season_projection_common
 from library.serving.common import enrich_bracket_team_names, enrich_team_standings
-from library.serving.nba_reads import _home_and_away
+from library.serving.nba_reads import _actual_result, _home_and_away
 from library.storage.feature_storage import FeatureStorage
 from library.storage.season_projections import season_projection_key
 
@@ -101,6 +101,23 @@ def _completed_game_records(completed: list[dict]) -> tuple[dict, dict, dict, di
     return wins, losses, point_differential, cup_wins, cup_losses
 
 
+def _cup_group_tiebreaks(completed: list[dict]) -> tuple[set[tuple[str, str]], dict[str, int]]:
+    """Group play's real (winner, loser) pairs and each team's net points in it."""
+    head_to_head: set[tuple[str, str]] = set()
+    point_differential: dict[str, int] = {}
+    for event in completed:
+        home_away = _home_and_away(event)
+        result = _actual_result(event)
+        if event.get("tournament_note") != CUP_GROUP_PLAY_NOTE or home_away is None or result is None:
+            continue
+        home_id, away_id = home_away
+        margin = result["home_score"] - result["away_score"]
+        head_to_head.add((home_id, away_id) if margin > 0 else (away_id, home_id))
+        point_differential[home_id] = point_differential.get(home_id, 0) + margin
+        point_differential[away_id] = point_differential.get(away_id, 0) - margin
+    return head_to_head, point_differential
+
+
 def _remaining_game_inputs(scheduled: list[dict]) -> tuple[list[tuple[str, str]], list[tuple[str, str]], dict[str, str]]:
     """(remaining_games, remaining_cup_games, team_next_event) from this
     season's own still-scheduled games, earliest first."""
@@ -131,6 +148,7 @@ def _season_standings_inputs(storage: FeatureStorage) -> dict:
     # below gets the FULL (unscoped) history instead, since it does its
     # own season-boundary regression (see that function's docstring).
     wins, losses, point_differential, cup_wins, cup_losses = _completed_game_records(completed)
+    cup_head_to_head, cup_point_differential = _cup_group_tiebreaks(completed)
     _, current_ratings = sport_elo_ratings("nba", all_completed, as_of_season=current_season)
     remaining_games, remaining_cup_games, team_next_event = _remaining_game_inputs(scheduled)
 
@@ -143,6 +161,8 @@ def _season_standings_inputs(storage: FeatureStorage) -> dict:
         "point_differential": point_differential,
         "cup_wins": cup_wins,
         "cup_losses": cup_losses,
+        "cup_head_to_head": cup_head_to_head,
+        "cup_point_differential": cup_point_differential,
         "current_ratings": current_ratings,
         "remaining_games": remaining_games,
         "remaining_cup_games": remaining_cup_games,
@@ -264,6 +284,7 @@ def _cup_payload(storage: FeatureStorage, season_inputs: dict) -> dict | None:
     cup_simulation = season_simulation.simulate_cup(
         season_inputs["current_season"], season_inputs["cup_wins"], season_inputs["cup_losses"],
         season_inputs["remaining_cup_games"], season_inputs["current_ratings"],
+        head_to_head=season_inputs["cup_head_to_head"], point_differential=season_inputs["cup_point_differential"],
     )
     if cup_simulation is None:
         return None
@@ -321,12 +342,13 @@ def _cup_bracket_payload(storage: FeatureStorage, s3, predictions_table, season_
     cup_wins, cup_losses = season_inputs["cup_wins"], season_inputs["cup_losses"]
     fields = season_simulation.project_cup_knockout_field(
         season, cup_wins, cup_losses, season_inputs["remaining_cup_games"], season_inputs["current_ratings"],
+        head_to_head=season_inputs["cup_head_to_head"], point_differential=season_inputs["cup_point_differential"],
     )
     if fields is None:
         return None
 
-    def record(team: str) -> tuple[int, int]:
-        return (cup_wins.get(team, 0), -cup_losses.get(team, 0))
+    def record(team: str) -> tuple[int, int, int]:
+        return (cup_wins.get(team, 0), -cup_losses.get(team, 0), season_inputs["cup_point_differential"].get(team, 0))
 
     def tiebreak(team_a: str, team_b: str) -> str | None:
         if record(team_a) == record(team_b):

@@ -433,6 +433,7 @@ def run_backtest(
         test_start = (extra_metadata.get("test_date_range") or [None])[0]
         champion = _current_champion(s3, sport, model_name, task, split, promotion_metric, test_start)
 
+    failures: list[ValueError] = []
     for adapter in candidates:
         if adapter.algorithm in already_evaluated:
             logger.info(
@@ -443,7 +444,15 @@ def run_backtest(
 
         logger.info("Tuning and fitting %s/%s candidate: %s", sport, model_name, adapter.algorithm)
         try:
-            fit = _fit_candidate(adapter, task, fit_split, split, test_offset, options, promotion_metric)
+            try:
+                fit = _fit_candidate(adapter, task, fit_split, split, test_offset, options, promotion_metric)
+            except ValueError as error:
+                # The data can't support this algorithm (too few rows or one
+                # class per fold). Anything else, such as a worker killed by
+                # a Spot interruption, still ends the attempt.
+                logger.exception("%s/%s candidate %s could not be fitted -- moving to next candidate.", sport, model_name, adapter.algorithm)
+                failures.append(error)
+                continue
             estimator, metrics, training_seconds = fit.estimator, fit.metrics, fit.training_seconds
 
             logger.info(
@@ -517,6 +526,9 @@ def run_backtest(
             # for the several candidates that run back-to-back within one
             # attempt.
             _release_candidate_resources()
+
+    if failures and not evaluated:
+        raise failures[-1]
 
     # Every candidate's result -- win or lose -- was already written onto
     # whichever card was live at the time (_record_losing_candidate for a

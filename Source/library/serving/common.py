@@ -427,9 +427,12 @@ def _prediction_comparison(rows: list[dict], event: dict) -> dict | None:
 # here). NFL/NCAAFB's own week-grouped, singular-"passing"-category shape
 # is different enough (see each sport's own *_reads.py) that it isn't
 # folded in here.
-_BASKETBALL_STAT_CATEGORY = {"points": "scoring", "rebounds": "rebounding", "assists": "assists"}
-_BASKETBALL_LEADER_CATEGORY_LIMITS = {"scoring": 5, "rebounding": 5, "assists": 5}
-_BASKETBALL_CATEGORY_PRIMARY_STAT = {"scoring": "points", "rebounding": "rebounds", "assists": "assists"}
+_BASKETBALL_CATEGORY_PRIMARY_STAT = {
+    "scoring": "points", "rebounding": "rebounds", "assists": "assists",
+    "threes": "three_pointers_made", "steals": "steals", "blocks": "blocks",
+}
+_BASKETBALL_STAT_CATEGORY = {stat: category for category, stat in _BASKETBALL_CATEGORY_PRIMARY_STAT.items()}
+_BASKETBALL_LEADER_CATEGORY_LIMITS = {"scoring": 5, "rebounding": 5, "assists": 5, "threes": 3, "steals": 3, "blocks": 3}
 
 
 def _previous_day_events(completed: list[dict]) -> list[dict]:
@@ -485,8 +488,8 @@ def _next_day_events(scheduled: list[dict]) -> list[dict]:
 def _basketball_leaders_comparison(storage, rows: list[dict], sport: str, event: dict) -> dict | None:
     """Player-prop predicted-vs-actual for a completed event. Shape mirrors
     the (predicted-only) `leaders` block predict_event_leaders returns:
-    scoring/rebounding/assists are each always a list (no singular
-    category, unlike NCAAFB's passing).
+    every category is always a list (no singular category, unlike
+    NCAAFB's passing).
 
     Grouped by (entity_id, category), not entity_id alone -- a star player
     is routinely a genuine candidate in more than one category (scoring

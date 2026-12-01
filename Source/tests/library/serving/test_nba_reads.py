@@ -285,6 +285,22 @@ class TestLeadersComparison:
         assert result["home"]["scoring"] == []
         assert result["away"]["scoring"] == []
 
+    def test_the_short_lists_compare_their_top_three(self):
+        storage = MagicMock()
+        storage.get_entity.return_value = {"metadata": {"team_id": "13"}, "name": "Shooter"}
+        storage.get_player_game_stats_for_event.return_value = [{"entity_id": "p3", "stat_line": {"three_pointers_made": 5}}]
+        rows = [
+            {"model_key": f"MODEL#player-prop-three-pointers-made#v1#PLAYER#p{i}", "predicted_value": {"value": float(i)}}
+            for i in range(5)
+        ]
+
+        result = nba_reads._leaders_comparison(storage, rows, "nba", _event("e1", "2025-11-11", "13", "2"))
+
+        threes = result["home"]["threes"]
+        assert [entry["entity_id"] for entry in threes] == ["p4", "p3", "p2"]
+        assert threes[1]["predicted"] == {"three_pointers_made": 3.0}
+        assert threes[1]["actual"] == {"three_pointers_made": 5}
+
     def test_a_star_player_scored_in_all_three_categories_gets_a_separate_correctly_scoped_entry_in_each(self):
         # Regression: a player who's a genuine candidate for scoring AND
         # rebounding AND assists (routine for a star) previously collapsed

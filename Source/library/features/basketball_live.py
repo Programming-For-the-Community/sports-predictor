@@ -22,8 +22,9 @@ from library.features.live_orchestration import (
 from library.schema.keys import player_key
 
 LEADER_VOLUME_STATS = {"scoring": "points", "rebounding": "rebounds", "assists": "assists"}
-# Prop stats predicted for grading only -- not shown as leader lists.
-PROP_ONLY_VOLUME_STATS = {"steals": "steals", "blocks": "blocks", "threes": "three_pointers_made"}
+# A game's remaining prop lists. The season leaderboards' candidate search
+# doesn't use them.
+SHORT_LIST_VOLUME_STATS = {"steals": "steals", "blocks": "blocks", "threes": "three_pointers_made"}
 LEADER_CANDIDATE_LIMITS = {"scoring": 5, "rebounding": 5, "assists": 5, "steals": 5, "blocks": 5, "threes": 5}
 
 

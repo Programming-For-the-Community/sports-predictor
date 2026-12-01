@@ -3,4 +3,4 @@
 # Short, plain sentences about what's new or fixed -- no technical details;
 # keep it brief, it's read on a phone screen.
 # Lines starting with # are ignored; 200 characters max.
-Ask is now on the home screen too and knows which sport you're viewing. Picks and results show as easy-to-read tables, and you can ask about games in progress.
+Basketball games now list projected 3-pointers, steals and blocks, before, during and after the game. The NBA Cup bracket follows the real seeding and host teams.

@@ -109,7 +109,7 @@ locals {
     nba_events = {
       path        = "/nba/events", method = "GET"
       summary     = "List NBA events"
-      description = "Returns NBA events grouped by day, each with predicted winner/margin/score and top-5 predicted leaders across scoring/rebounding/assists, plus best-of-7 series-record awareness for playoff games."
+      description = "Returns NBA events grouped by day, each with predicted winner/margin/score and top-5 predicted leaders across scoring/rebounding/assists and top-3 across 3-pointers/steals/blocks, plus best-of-7 series-record awareness for playoff games."
     }
     nba_models = {
       path        = "/nba/models", method = "GET"
@@ -140,7 +140,7 @@ locals {
     ncaambb_events = {
       path        = "/ncaambb/events", method = "GET"
       summary     = "List NCAA MBB events"
-      description = "Returns NCAA Division I men's basketball events grouped by day, each with predicted winner/margin/score and predicted leaders across scoring/rebounding/assists, plus a conference-game flag."
+      description = "Returns NCAA Division I men's basketball events grouped by day, each with predicted winner/margin/score and predicted leaders across scoring/rebounding/assists/3-pointers/steals/blocks, plus a conference-game flag."
     }
     ncaambb_models = {
       path        = "/ncaambb/models", method = "GET"

@@ -25,6 +25,9 @@ const _statShortLabels = {
   'points': 'PTS',
   'rebounds': 'REB',
   'assists': 'AST',
+  'three_pointers_made': '3PM',
+  'steals': 'STL',
+  'blocks': 'BLK',
   'goals': 'G',
   'shots_total': 'SOG',
   'hits': 'HIT',
@@ -53,6 +56,9 @@ const _basketballCategories = [
   _CategoryConfig('scoring', 'Scoring', ['points']),
   _CategoryConfig('rebounding', 'Rebounding', ['rebounds']),
   _CategoryConfig('assists', 'Assists', ['assists']),
+  _CategoryConfig('threes', '3-Pointers', ['three_pointers_made']),
+  _CategoryConfig('steals', 'Steals', ['steals']),
+  _CategoryConfig('blocks', 'Blocks', ['blocks']),
 ];
 
 const _hockeyCategories = [
@@ -72,8 +78,8 @@ List<_CategoryConfig> _categoriesFor(String sport) {
 /// "+18", "−3" or "0": how far the actual landed from the model.
 String missText(String key, double actual, double predicted) {
   final gap = actual - predicted;
-  final size = statValueText(key, gap.abs());
-  if (size == '0') return '0';
+  final size = modelValueText(key, gap.abs());
+  if (double.parse(size) == 0) return '0';
   return '${gap > 0 ? '+' : '−'}$size';
 }
 
@@ -243,7 +249,7 @@ class _StatColumns {
     final style = AppTextStyles.metricValue(color: AppColors.cyan);
     if (predicted == null) return cell(key, Text('--', style: style));
     final slots = tdDotSlots(key);
-    if (slots == null) return cell(key, Text(statValueText(key, predicted), style: style));
+    if (slots == null) return cell(key, Text(modelValueText(key, predicted), style: style));
     return cell(
       key, Text('${predicted.round()}', style: style),
       trailing: TdDots(value: predicted, slots: slots, unit: tdDotUnit(key)),

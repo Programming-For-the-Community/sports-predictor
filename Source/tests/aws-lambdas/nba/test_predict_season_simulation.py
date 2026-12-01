@@ -163,6 +163,7 @@ class TestPostseasonActive:
 def _cup_inputs(cup_wins, remaining_cup_games=()):
     return {
         "current_season": 2026, "cup_wins": cup_wins, "cup_losses": {},
+        "cup_head_to_head": set(), "cup_point_differential": {},
         "remaining_cup_games": list(remaining_cup_games), "current_ratings": {}, "home_edge": 0.0,
     }
 
@@ -206,6 +207,17 @@ class TestCupBracketPayload:
 
         semis = bracket["conferences"]["Eastern"][0]["matchups"]
         assert [(m["team_a"], m["team_b"]) for m in semis] == [("28", "5"), ("2", "14")]
+
+    def test_equal_records_seed_the_real_quarterfinals_by_point_differential(self):
+        events = [
+            {**_scheduled_event("Q1", 2026, "2025-12-09", "2", "14", tournament_note="NBA Cup - Quarterfinals"), "season_type": 2},
+            {**_scheduled_event("Q2", 2026, "2025-12-09", "28", "5", tournament_note="NBA Cup - Quarterfinals"), "season_type": 2},
+        ]
+        inputs = {**_cup_inputs({**self.EAST_RECORDS, "2": 4}), "cup_point_differential": {"2": 14, "28": 46}}
+
+        semis = _cup_bracket(events, inputs)["conferences"]["Eastern"][0]["matchups"]
+
+        assert [(m["team_a"], m["seed_a"], m["team_b"], m["seed_b"]) for m in semis] == [("28", 1, "5", 4), ("2", 2, "14", 3)]
 
     def test_group_play_games_are_not_knockout_games(self):
         events = [

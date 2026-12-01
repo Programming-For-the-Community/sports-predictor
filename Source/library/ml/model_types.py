@@ -32,10 +32,11 @@ import joblib
 import numpy as np
 import pandas as pd
 import xgboost as xgb
+from sklearn.compose import TransformedTargetRegressor
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import ElasticNet, LogisticRegression
-from sklearn.metrics import log_loss, make_scorer
+from sklearn.metrics import log_loss
 from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, TimeSeriesSplit
 from sklearn.neural_network import MLPClassifier, MLPRegressor
 from sklearn.pipeline import Pipeline
@@ -74,12 +75,21 @@ _EARLY_STOP_MIN_RELATIVE_IMPROVEMENT = 0.0005
 # scikit-learn's own "neg_log_loss" scoring string infers its label set
 # from each individual CV fold's own y_true -- fine for a normal-sized
 # dataset, but a fold from a genuinely tiny one (see _time_series_splits'
-# own docstring: PGA's cup-win-probability has only 6 training rows total)
-# can easily land on a single class, and sklearn's default log_loss raises
-# rather than guessing the other label. Passing labels=[0, 1] explicitly
-# is what sklearn's own error message asks for. Every classifier adapter
-# below is binary, so this applies everywhere it's used.
-_BINARY_LOG_LOSS_SCORER = make_scorer(log_loss, response_method="predict_proba", greater_is_better=False, labels=[0, 1])
+# own docstring: PGA's cup-win-probability has only 7 training rows total)
+# can easily land on a single class, on its validation side (labels=[0, 1]
+# scores it anyway) or its training side (a classifier that saw one class
+# gives the other no chance). Every classifier adapter below is binary, so
+# this applies everywhere it's used.
+def _binary_log_loss_scorer(estimator, X, y) -> float:
+    positive = np.zeros(len(X))
+    for column, label in enumerate(estimator.classes_):
+        if label == 1:
+            positive = np.asarray(estimator.predict_proba(X))[:, column]
+    return -float(log_loss(y, np.clip(positive, _MIN_CLASS_PROBABILITY, 1 - _MIN_CLASS_PROBABILITY), labels=[0, 1]))
+
+
+# The same floor log_loss itself clips to.
+_MIN_CLASS_PROBABILITY = float(np.finfo(np.float64).eps)
 
 
 def _time_series_splits(n_splits: int, n_samples: int) -> int:
@@ -169,6 +179,8 @@ def _run_randomized_search_with_early_stopping(
             )
             break
 
+    if best_params is None:
+        raise ValueError(f"{label} search had no finite score in {iterations_run} iterations")
     return types.SimpleNamespace(
         best_params_=best_params, best_score_=best_score,
         cv_results_={"mean_test_score": all_scores, "params": all_params},
@@ -280,7 +292,7 @@ class XGBoostClassifierAdapter(XGBoostAdapter):
             xgb.XGBClassifier(objective="binary:logistic", eval_metric="logloss", n_jobs=1),
             param_distributions=_XGB_PARAM_DISTRIBUTIONS,
             X=X_train, y=y_train,
-            scoring=_BINARY_LOG_LOSS_SCORER,
+            scoring=_binary_log_loss_scorer,
             cv=TimeSeriesSplit(n_splits=_time_series_splits(_XGB_CV_SPLITS, len(X_train))),
             max_iter=_XGB_SEARCH_ITERATIONS,
             random_state=_XGB_RANDOM_STATE,
@@ -392,7 +404,7 @@ class LogisticRegressionAdapter(_PipelineAdapter):
         search = GridSearchCV(
             self._build_pipeline(),
             param_grid=_LOGISTIC_PARAM_GRID,
-            scoring=_BINARY_LOG_LOSS_SCORER,
+            scoring=_binary_log_loss_scorer,
             cv=TimeSeriesSplit(n_splits=_time_series_splits(_LOGISTIC_CV_SPLITS, len(X_train))),
             verbose=10,
             n_jobs=-1,
@@ -582,7 +594,7 @@ class _RandomForestAdapterBase(_PipelineAdapter):
 class RandomForestClassifierAdapter(_RandomForestAdapterBase):
     algorithm = "random_forest_classifier"
     _estimator_cls = RandomForestClassifier
-    _scoring = _BINARY_LOG_LOSS_SCORER
+    _scoring = staticmethod(_binary_log_loss_scorer)
 
     def predict(self, estimator: Pipeline, X: pd.DataFrame) -> np.ndarray:
         return estimator.predict_proba(X)[:, 1]
@@ -601,9 +613,9 @@ class RandomForestRegressorAdapter(_RandomForestAdapterBase):
 # (early_stopping, an alpha search) since the current dataset size would
 # let a bigger network overfit.
 _MLP_PARAM_DISTRIBUTIONS = {
-    "model__hidden_layer_sizes": [(32,), (64,), (32, 16), (64, 32)],
-    "model__alpha": [0.0001, 0.001, 0.01, 0.1],
-    "model__learning_rate_init": [0.001, 0.003, 0.01],
+    "hidden_layer_sizes": [(32,), (64,), (32, 16), (64, 32)],
+    "alpha": [0.0001, 0.001, 0.01, 0.1],
+    "learning_rate_init": [0.001, 0.003, 0.01],
 }
 _MLP_SEARCH_ITERATIONS = 40
 _MLP_CV_SPLITS = 8
@@ -613,20 +625,27 @@ _MLP_RANDOM_STATE = 42
 class _MLPAdapterBase(_PipelineAdapter):
     _estimator_cls: Optional[type] = None
     _scoring = None
+    # Where the network's own hyperparameters sit in the pipeline.
+    _param_prefix = "model__"
+
+    def _network(self):
+        return self._estimator_cls(max_iter=2000, early_stopping=True, random_state=_MLP_RANDOM_STATE)
 
     def _build_pipeline(self) -> Pipeline:
         return Pipeline([
             ("impute", SimpleImputer(strategy="median")),
             ("scale", StandardScaler()),
-            ("model", self._estimator_cls(
-                max_iter=2000, early_stopping=True, random_state=_MLP_RANDOM_STATE,
-            )),
+            ("model", self._network()),
         ], memory=None)
+
+    def fit(self, X_train: pd.DataFrame, y_train: pd.Series, params: dict, sample_weight=None) -> Pipeline:
+        prefix = self._param_prefix.removeprefix("model__")
+        return super().fit(X_train, y_train, {f"{prefix}{k}": v for k, v in params.items()}, sample_weight)
 
     def tune_and_fit(self, X_train: pd.DataFrame, y_train: pd.Series) -> tuple[Pipeline, dict]:
         search = _run_randomized_search_with_early_stopping(
             self._build_pipeline(),
-            param_distributions=_MLP_PARAM_DISTRIBUTIONS,
+            param_distributions={f"{self._param_prefix}{k}": v for k, v in _MLP_PARAM_DISTRIBUTIONS.items()},
             X=X_train, y=y_train,
             scoring=self._scoring,
             cv=TimeSeriesSplit(n_splits=_time_series_splits(_MLP_CV_SPLITS, len(X_train))),
@@ -637,7 +656,7 @@ class _MLPAdapterBase(_PipelineAdapter):
             label=self.algorithm,
         )
         _log_search_convergence(self.algorithm, search)
-        best_params = {key.removeprefix("model__"): value for key, value in search.best_params_.items()}
+        best_params = {key.removeprefix(self._param_prefix): value for key, value in search.best_params_.items()}
         return self.fit(X_train, y_train, best_params), best_params
 
     def feature_importances(self, _estimator: Pipeline, _feature_columns: list[str]) -> dict[str, float]:
@@ -649,16 +668,24 @@ class _MLPAdapterBase(_PipelineAdapter):
 class MLPClassifierAdapter(_MLPAdapterBase):
     algorithm = "mlp_classifier"
     _estimator_cls = MLPClassifier
-    _scoring = _BINARY_LOG_LOSS_SCORER
+    _scoring = staticmethod(_binary_log_loss_scorer)
 
     def predict(self, estimator: Pipeline, X: pd.DataFrame) -> np.ndarray:
         return estimator.predict_proba(X)[:, 1]
 
 
 class MLPRegressorAdapter(_MLPAdapterBase):
+    """Trains on a standardized target (a network can't reach an output like
+    115 points from weights near 0 before early stopping ends it);
+    predictions come back in the target's own units."""
+
     algorithm = "mlp_regressor"
     _estimator_cls = MLPRegressor
     _scoring = "neg_root_mean_squared_error"
+    _param_prefix = "model__regressor__"
+
+    def _network(self):
+        return TransformedTargetRegressor(regressor=super()._network(), transformer=StandardScaler())
 
     def predict(self, estimator: Pipeline, X: pd.DataFrame) -> np.ndarray:
         return estimator.predict(X)
@@ -704,7 +731,7 @@ class LightGBMClassifierAdapter(_JoblibSerializedAdapter):
             lgbm_classifier_cls(objective="binary", n_jobs=1, verbosity=-1, random_state=_LGBM_RANDOM_STATE),
             param_distributions=_LGBM_PARAM_DISTRIBUTIONS,
             X=X_train, y=y_train,
-            scoring=_BINARY_LOG_LOSS_SCORER,
+            scoring=_binary_log_loss_scorer,
             cv=TimeSeriesSplit(n_splits=_time_series_splits(_LGBM_CV_SPLITS, len(X_train))),
             max_iter=_LGBM_SEARCH_ITERATIONS,
             random_state=_LGBM_RANDOM_STATE,

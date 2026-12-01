@@ -36,6 +36,21 @@ class TestCompletedGameRecords:
         assert point_differential == {"a": 10, "b": -10}
 
 
+class TestCupGroupTiebreaks:
+    def test_only_scored_group_play_games_count(self):
+        note = season_projection.CUP_GROUP_PLAY_NOTE
+        head_to_head, point_differential = season_projection._cup_group_tiebreaks([
+            {**_game("E1", "a", "b", 110, 100), "tournament_note": note},
+            {**_game("E2", "b", "a", 90, 97), "tournament_note": note},
+            {**_game("E3", "a", "c", None, 100), "tournament_note": note},
+            {**_NO_SIDES, "tournament_note": note},
+            _game("E4", "c", "a", 120, 80),
+        ])
+
+        assert head_to_head == {("a", "b")}
+        assert point_differential == {"a": 17, "b": -17}
+
+
 class TestRemainingGameInputs:
     def test_skips_scheduled_events_missing_a_side(self):
         remaining, _, team_next_event = season_projection._remaining_game_inputs(

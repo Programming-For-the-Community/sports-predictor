@@ -332,6 +332,39 @@ class TestRunBacktest:
         mock_clear.assert_called_once_with(ANY, "nfl", "win-probability", "run-1")
 
 
+class _UnfittableAdapter(_FakeAdapter):
+    def __init__(self, algorithm, error):
+        super().__init__(algorithm, None)
+        self._error = error
+
+    def tune_and_fit(self, X_train, y_train):
+        raise self._error
+
+
+class TestUnfittableCandidate:
+    PREDICTIONS = np.array([0.9, 0.1, 0.9, 0.1])
+
+    def test_the_rest_of_the_tournament_still_runs(self, caplog):
+        unfittable = _UnfittableAdapter("random_forest_classifier", ValueError("no finite score"))
+        last = _FakeAdapter("mlp_classifier", self.PREDICTIONS)
+
+        with _decide(False):
+            result = _run([_FakeAdapter("xgboost", self.PREDICTIONS), unfittable, last])
+
+        assert last.tune_and_fit_calls == 1
+        statuses = {c["algorithm"]: c.get("status") for c in result["candidates"]}
+        assert statuses == {"xgboost": None, "mlp_classifier": None, "random_forest_classifier": "not_evaluated"}
+        assert "random_forest_classifier could not be fitted" in caplog.text
+
+    def test_raises_when_no_candidate_could_be_fitted(self):
+        with pytest.raises(ValueError, match="no finite score"):
+            _run([_UnfittableAdapter("xgboost", ValueError("no finite score"))])
+
+    def test_any_other_error_ends_the_attempt(self):
+        with pytest.raises(RuntimeError, match="worker killed"):
+            _run([_FakeAdapter("xgboost", self.PREDICTIONS), _UnfittableAdapter("mlp_classifier", RuntimeError("worker killed"))])
+
+
 class TestBackfillsPromotedCardWithFullTournament:
     """Regression coverage for the bug this was added to fix: a candidate
     promoted early in the run (because it beat current production before

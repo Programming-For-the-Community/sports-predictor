@@ -457,6 +457,41 @@ class TestProjectCupKnockoutField:
         assert fields["Eastern"][0] == chaser
 
 
+class TestCupTiebreaks2026:
+    """The 2026-27 Cup's real final group tables; ESPN's quarterfinals were
+    BOS at DET, PHI at ATL, SA at DAL and MEM at POR."""
+
+    WINS = {
+        "28": 3, "8": 3, "19": 3, "17": 1, "15": 0, "20": 3, "14": 3, "5": 2, "11": 1, "18": 1,
+        "1": 3, "2": 3, "4": 2, "27": 2, "30": 0, "6": 4, "7": 3, "10": 2, "21": 1, "26": 0,
+        "29": 3, "16": 3, "25": 2, "12": 1, "3": 1, "24": 3, "22": 3, "13": 2, "9": 2, "23": 0,
+    }
+    HEAD_TO_HEAD = {("8", "19"), ("19", "28"), ("28", "8"), ("20", "14"), ("1", "2"), ("29", "16"), ("22", "24")}
+    DIFFERENTIAL = {
+        "8": 46, "28": 34, "19": -1, "20": 12, "14": 28, "1": 14, "2": 67,
+        "6": 27, "7": 10, "29": 23, "16": 34, "22": 34, "24": 51,
+    }
+
+    def _losses(self):
+        return {team: 4 - wins for team, wins in self.WINS.items()}
+
+    def test_the_field_matches_the_real_one(self):
+        fields = season_simulation.project_cup_knockout_field(
+            2027, self.WINS, self._losses(), [], {}, head_to_head=self.HEAD_TO_HEAD, point_differential=self.DIFFERENTIAL,
+        )
+
+        assert fields == {"Eastern": ["8", "1", "20", "2"], "Western": ["6", "22", "29", "24"]}
+
+    def test_the_simulation_settles_on_the_same_field(self):
+        result = season_simulation.simulate_cup(
+            2027, self.WINS, self._losses(), [], {}, simulations=5, rng=random.Random(1),
+            head_to_head=self.HEAD_TO_HEAD, point_differential=self.DIFFERENTIAL,
+        )
+
+        assert {t for t, row in result.items() if row["knockout_probability"] == 1.0} == {"8", "1", "20", "2", "6", "22", "29", "24"}
+        assert {t for t, row in result.items() if row["group_winner_probability"] == 1.0} == {"8", "1", "20", "6", "22", "29"}
+
+
 def _play_to_favourite(fields, ratings):
     """Runs cup_bracket_topology once, the better-rated side always winning."""
     played = []
@@ -487,11 +522,16 @@ class TestCupBracketTopology:
         assert bracket["champion"] == "w1"
         assert bracket["championship"] == {"team_a": "e4", "team_b": "w1"}
 
-    def test_only_the_first_knockout_round_has_a_home_side(self):
+    def test_the_better_seed_hosts_the_conference_final(self):
+        _, played = _play_to_favourite(self.FIELDS, {"e4": 2000})
+
+        assert [(a, b) for name, a, b, _ in played if name == "Conference Final"] == [("e2", "e4"), ("w1", "w2")]
+
+    def test_every_round_but_the_championship_has_a_home_side(self):
         _, played = _play_to_favourite(self.FIELDS, {})
 
         assert {name: edge for name, _, _, edge in played} == {
-            "Semifinals": 0.3, "Conference Final": 0.0, "NBA Cup Championship": 0.0,
+            "Semifinals": 0.3, "Conference Final": 0.3, "NBA Cup Championship": 0.0,
         }
 
 

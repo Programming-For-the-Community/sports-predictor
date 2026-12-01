@@ -108,8 +108,8 @@ class TestPredictEventLeaders:
             result = event_prediction.predict_event_leaders(storage, s3, predictions_table, "SPORT#NBA#EVENT#1")
 
         assert result == {
-            "home": {"scoring": [], "rebounding": [], "assists": []},
-            "away": {"scoring": [], "rebounding": [], "assists": []},
+            "home": {"scoring": [], "rebounding": [], "assists": [], "threes": [], "steals": [], "blocks": []},
+            "away": {"scoring": [], "rebounding": [], "assists": [], "threes": [], "steals": [], "blocks": []},
         }
         predictions_table.put_item.assert_not_called()
 
@@ -184,7 +184,23 @@ class TestPredictEventLeaders:
         predictions_table.put_item.assert_not_called()
 
 
-    def test_records_prop_only_stats_without_returning_them(self):
+    def test_the_short_lists_return_three_players_but_record_every_candidate(self):
+        storage, s3, predictions_table = MagicMock(), MagicMock(), MagicMock()
+        candidates = {
+            "home": {**_EMPTY_TEAM_CANDIDATES, "threes": [{"entity_id": str(i)} for i in range(5)]},
+            "away": _EMPTY_TEAM_CANDIDATES,
+        }
+        storage.get_entity.return_value = None
+
+        with patch.object(event_prediction.live_features, "build_live_event_leader_candidates", return_value=candidates), \
+             patch.object(event_prediction.model_loader, "load_current_model", return_value=(MagicMock(), {"version": 1})), \
+             patch.object(event_prediction.model_loader, "predict", side_effect=[0.4, 2.9, 1.1, 2.0, 0.2]):
+            result = event_prediction.predict_event_leaders(storage, s3, predictions_table, "SPORT#NBA#EVENT#1")
+
+        assert [row["three_pointers_made"] for row in result["home"]["threes"]] == [2.9, 2.0, 1.1]
+        assert predictions_table.put_item.call_count == 5
+
+    def test_returns_and_records_the_short_lists(self):
         storage, s3, predictions_table = MagicMock(), MagicMock(), MagicMock()
         candidates = {
             "home": {**_EMPTY_TEAM_CANDIDATES, "steals": [{"entity_id": "101"}], "blocks": [{"entity_id": "101"}],
@@ -196,7 +212,8 @@ class TestPredictEventLeaders:
         with patch.object(event_prediction.live_features, "build_live_event_leader_candidates", return_value=candidates) as build,              patch.object(event_prediction.model_loader, "load_current_model", return_value=(MagicMock(), {"version": 1})),              patch.object(event_prediction.model_loader, "predict", return_value=1.5):
             result = event_prediction.predict_event_leaders(storage, s3, predictions_table, "SPORT#NBA#EVENT#1")
 
-        assert set(result["home"]) == {"scoring", "rebounding", "assists"}
+        assert set(result["home"]) == {"scoring", "rebounding", "assists", "threes", "steals", "blocks"}
+        assert result["home"]["steals"] == [{"entity_id": "101", "steals": 1.5}]
         assert set(build.call_args.kwargs["volume_stats"]) == {"scoring", "rebounding", "assists", "steals", "blocks", "threes"}
         written = sorted(call.args[0]["model_key"] for call in predictions_table.put_item.call_args_list)
         assert written == [

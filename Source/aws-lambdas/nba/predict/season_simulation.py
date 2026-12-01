@@ -34,6 +34,7 @@ returns None for any season not yet added there rather than guessing at
 group assignments.
 """
 import random
+from collections.abc import Iterable
 
 from library.features.common import DEFAULT_STARTING_RATING, expected_score
 from library.features.elo import params_for
@@ -478,9 +479,10 @@ def simulate_season(
 def _simulate_cup_group_games(
     remaining_cup_games: list[tuple[str, str]], wins: dict[str, int], losses: dict[str, int],
     ratings: dict[str, float], home_advantage: float, k_factor: float, rng: random.Random,
-) -> None:
+) -> set[tuple[str, str]]:
     """One simulated Cup group stage's worth of remaining games -- mutates
-    wins/losses/ratings in place."""
+    wins/losses/ratings in place. Returns its (winner, loser) pairs."""
+    results: set[tuple[str, str]] = set()
     for home_id, away_id in remaining_cup_games:
         if home_id not in wins or away_id not in wins:
             continue  # not a real franchise in this season's groups -- skip defensively
@@ -488,16 +490,44 @@ def _simulate_cup_group_games(
         away_rating = ratings.get(away_id, DEFAULT_STARTING_RATING)
         home_win_probability = expected_score(home_rating, away_rating, home_advantage)
         home_won = rng.random() < home_win_probability
-        wins[home_id if home_won else away_id] += 1
-        losses[away_id if home_won else home_id] += 1
+        winner, loser = (home_id, away_id) if home_won else (away_id, home_id)
+        wins[winner] += 1
+        losses[loser] += 1
+        results.add((winner, loser))
         actual_home = 1.0 if home_won else 0.0
         ratings[home_id] = home_rating + k_factor * (actual_home - home_win_probability)
         ratings[away_id] = away_rating + k_factor * ((1 - actual_home) - (1 - home_win_probability))
+    return results
+
+
+def _group_winner(
+    team_ids: list[str], record_key, head_to_head: set[tuple[str, str]], point_differential: dict[str, float],
+) -> str:
+    """The group's best record. A tie goes to the most wins among the tied
+    teams, then to the best group-play point differential."""
+    best = max(record_key(t) for t in team_ids)
+    tied = [t for t in team_ids if record_key(t) == best]
+    return max(tied, key=lambda t: (sum((t, other) in head_to_head for other in tied), point_differential.get(t, 0)))
+
+
+def _cup_field(
+    conference_groups: dict[str, list[str]], record_key, head_to_head: set[tuple[str, str]],
+    point_differential: dict[str, float],
+) -> list[str]:
+    """The conference's 3 group winners best-to-worst, then the wildcard
+    (the best record left). Ties in either go to point differential."""
+    def seed_key(team_id: str) -> tuple:
+        return (*record_key(team_id), point_differential.get(team_id, 0))
+
+    winners = [_group_winner(team_ids, record_key, head_to_head, point_differential) for team_ids in conference_groups.values()]
+    wildcard_pool = [t for team_ids in conference_groups.values() for t in team_ids if t not in winners]
+    return sorted(winners, key=seed_key, reverse=True) + [max(wildcard_pool, key=seed_key)]
 
 
 def _cup_knockout_fields(
     groups: dict[str, dict[str, list[str]]], wins: dict[str, int], losses: dict[str, int],
     group_winner_totals: dict[str, int], knockout_totals: dict[str, int],
+    head_to_head: set[tuple[str, str]], point_differential: dict[str, float],
 ) -> dict[str, list[str]]:
     """{conference: [group winners sorted best-to-worst, then wildcard]}
     for one simulated group stage -- mutates group_winner_totals/
@@ -507,19 +537,10 @@ def _cup_knockout_fields(
 
     knockout_field_by_conference: dict[str, list[str]] = {}
     for conference, conference_groups in groups.items():
-        group_winners = []
-        all_conference_teams = []
-        for team_ids in conference_groups.values():
-            winner = max(team_ids, key=record_key)
-            group_winner_totals[winner] += 1
-            group_winners.append(winner)
-            all_conference_teams.extend(team_ids)
-
-        wildcard_pool = [t for t in all_conference_teams if t not in group_winners]
-        wildcard = max(wildcard_pool, key=record_key)
-
-        field = sorted(group_winners, key=record_key, reverse=True) + [wildcard]
+        field = _cup_field(conference_groups, record_key, head_to_head, point_differential)
         knockout_field_by_conference[conference] = field
+        for team_id in field[:-1]:
+            group_winner_totals[team_id] += 1
         for team_id in field:
             knockout_totals[team_id] += 1
     return knockout_field_by_conference
@@ -557,6 +578,8 @@ def simulate_cup(
     home_advantage: float = DEFAULT_HOME_ADVANTAGE,
     k_factor: float = DEFAULT_K_FACTOR,
     rng: random.Random | None = None,
+    head_to_head: Iterable[tuple[str, str]] = (),
+    point_differential: dict[str, float] | None = None,
 ) -> dict[str, dict] | None:
     """NBA Cup (in-season tournament) simulation -- a separate mini-season
     layered on top of a subset of the same remaining_games simulate_season
@@ -571,22 +594,23 @@ def simulate_cup(
     yet (a team with zero group games played so far still has a real
     group and a real, if early, probability).
 
-    Format: 3 groups of 5 teams per conference. The best-record team in
-    each group (group_wins/group_losses, ties broken by group wins then
-    losses -- simplified, real point-differential tiebreaks within group
-    games aren't implemented) plus the single best remaining
-    (non-group-winner) record in that conference (the "wildcard") advance
-    -- 4 teams per conference. Knockout: fixed single-elimination
-    semifinal + final within each conference (1v4, 2v3 by group-stage
-    record, higher seed hosts); the two conference champions meet in the
-    NBA Cup Championship at a neutral site (modeled at even odds, no real
-    home side).
+    Format: 3 groups of 5 teams per conference. Each group's winner plus
+    the conference's best remaining record (the "wildcard") advance -- 4
+    teams per conference. `head_to_head` is the real group play's (winner,
+    loser) pairs and `point_differential` its net points per team, the
+    tiebreaks (see _cup_field); a simulated game adds to head-to-head only.
+    Knockout: fixed single-elimination semifinal + final within each
+    conference (1v4, 2v3, better seed hosts); the two conference champions
+    meet in the NBA Cup Championship at a neutral site (modeled at even
+    odds, no real home side).
     """
     groups = CUP_GROUPS.get(season) if season is not None else None
     if not groups:
         return None
 
     rng = rng or random.Random()
+    real_head_to_head = set(head_to_head)
+    point_differential = point_differential or {}
     all_teams = [team_id for conference in groups.values() for team_ids in conference.values() for team_id in team_ids]
 
     group_winner_totals = dict.fromkeys(all_teams, 0)
@@ -599,9 +623,11 @@ def simulate_cup(
         losses = {team_id: cup_losses.get(team_id, 0) for team_id in all_teams}
         ratings = dict(current_ratings)
 
-        _simulate_cup_group_games(remaining_cup_games, wins, losses, ratings, home_advantage, k_factor, rng)
+        simulated = _simulate_cup_group_games(remaining_cup_games, wins, losses, ratings, home_advantage, k_factor, rng)
 
-        knockout_field_by_conference = _cup_knockout_fields(groups, wins, losses, group_winner_totals, knockout_totals)
+        knockout_field_by_conference = _cup_knockout_fields(
+            groups, wins, losses, group_winner_totals, knockout_totals, real_head_to_head | simulated, point_differential,
+        )
         conference_champions = _simulate_cup_knockout(
             knockout_field_by_conference, ratings, home_advantage, rng, finalist_totals,
         )
@@ -629,21 +655,16 @@ CUP_KNOCKOUT_ROUNDS = ("Semifinals", "Conference Final")
 CUP_CHAMPIONSHIP_ROUND = "NBA Cup Championship"
 
 
-def _cup_field(conference_groups: dict[str, list[str]], record_key) -> list[str]:
-    """The conference's 3 group winners best-to-worst, then the wildcard."""
-    group_winners = [max(team_ids, key=record_key) for team_ids in conference_groups.values()]
-    wildcard_pool = [t for team_ids in conference_groups.values() for t in team_ids if t not in group_winners]
-    return sorted(group_winners, key=record_key, reverse=True) + [max(wildcard_pool, key=record_key)]
-
-
 def project_cup_knockout_field(
     season: int | None, cup_wins: dict[str, int], cup_losses: dict[str, int],
     remaining_cup_games: list[tuple[str, str]], ratings: dict[str, float],
-    home_advantage: float = DEFAULT_HOME_ADVANTAGE,
+    home_advantage: float = DEFAULT_HOME_ADVANTAGE, *,
+    head_to_head: Iterable[tuple[str, str]] = (), point_differential: dict[str, float] | None = None,
 ) -> dict[str, list[str]] | None:
     """{conference: [seed 1, 2, 3, 4]} from each team's real group record
-    plus its Elo-expected wins in the group games still to play. None if
-    `season` isn't in CUP_GROUPS yet."""
+    plus its Elo-expected wins in the group games still to play, ties broken
+    on the real group games (see _cup_field). None if `season` isn't in
+    CUP_GROUPS yet."""
     groups = CUP_GROUPS.get(season) if season is not None else None
     if not groups:
         return None
@@ -659,21 +680,26 @@ def project_cup_knockout_field(
     def record_key(team_id: str) -> tuple[float, float]:
         return (wins.get(team_id, 0.0), -losses.get(team_id, 0.0))
 
-    return {conference: _cup_field(conference_groups, record_key) for conference, conference_groups in groups.items()}
+    results = set(head_to_head)
+    return {
+        conference: _cup_field(conference_groups, record_key, results, point_differential or {})
+        for conference, conference_groups in groups.items()
+    }
 
 
 def cup_bracket_topology(fields: dict[str, list[str]], home_advantage: float):
     """library.serving.bracket_simulation topology for the Cup knockout:
-    per conference 1v4 and 2v3 hosted by the better seed, then a neutral
-    conference final; the conference champions meet at a neutral site."""
+    per conference 1v4 and 2v3, then the conference final (the Cup
+    semifinal), each hosted by the better seed; the conference champions
+    meet at a neutral site."""
     def topology(play_round) -> dict:
         rounds_by_conference, champions = {}, []
         for conference, (one, two, three, four) in fields.items():
             semis, advancing = play_round(
                 CUP_KNOCKOUT_ROUNDS[0], [(one, four, 1, 4), (two, three, 2, 3)], home_advantage,
             )
-            (a, seed_a), (b, seed_b) = advancing
-            final, ((champion, _),) = play_round(CUP_KNOCKOUT_ROUNDS[1], [(a, b, seed_a, seed_b)], 0.0)
+            (a, seed_a), (b, seed_b) = sorted(advancing, key=lambda entry: entry[1])
+            final, ((champion, _),) = play_round(CUP_KNOCKOUT_ROUNDS[1], [(a, b, seed_a, seed_b)], home_advantage)
             rounds_by_conference[conference] = [semis, final]
             champions.append(champion)
         championship, ((winner, _),) = play_round(CUP_CHAMPIONSHIP_ROUND, [(champions[0], champions[1], None, None)], 0.0)

@@ -285,7 +285,7 @@ class TestBuildLiveEventLeaderCandidates:
         assert [row["entity_id"] for row in result["home"]["scoring"]] == ["3917376"]
         assert result["home"]["scoring"][0]["team_id"] == "20"
 
-    def test_prop_only_categories_share_one_feature_row_per_player(self):
+    def test_short_list_categories_share_one_feature_row_per_player(self):
         storage = MagicMock()
         event = _event("SPORT#NBA#EVENT#1", "2026-10-21", "20", "2", season=2027)
         storage.get_event.return_value = event
@@ -298,7 +298,7 @@ class TestBuildLiveEventLeaderCandidates:
         storage.get_player_game_stats.side_effect = lambda entity_id, before_date=None, limit=None, *, sport: [
             {"entity_id": entity_id, "team_id": "20", "stat_line": {"points": 29, "steals": 2, "blocks": 1}},
         ]
-        volume_stats = {**live_features.LEADER_VOLUME_STATS, **basketball_live.PROP_ONLY_VOLUME_STATS}
+        volume_stats = {**live_features.LEADER_VOLUME_STATS, **basketball_live.SHORT_LIST_VOLUME_STATS}
 
         result = live_features.build_live_event_leader_candidates(storage, "nba", event["event_key"], volume_stats=volume_stats)
 

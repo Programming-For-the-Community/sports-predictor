@@ -13,6 +13,10 @@ void main() {
   });
 
   test('other stats stay whole numbers', () {
+    expect(modelValueText('steals', 1.46), '1.5');
+    expect(modelValueText('three_pointers_made', 2), '2.0');
+    expect(modelValueText('points', 26.8), '27');
+    expect(statValueText('steals', 153.25), '153');
     expect(statValueText('rushing_yards', 76.6), '77');
     expect(statValueText('passing_touchdowns', 1.4), '1');
   });

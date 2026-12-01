@@ -26,7 +26,7 @@ class PlayerStatLine {
 }
 
 /// Category keys are sport-specific (NFL/NCAAFB: passing/receiving/rushing/
-/// sacks; NBA/NCAA MBB: scoring/rebounding/assists -- see
+/// sacks; NBA/NCAA MBB: scoring/rebounding/assists/threes/steals/blocks -- see
 /// team_leaders_panel.dart's own per-sport category config). This model
 /// itself stays category-agnostic, just a map of category key ->
 /// candidates.

@@ -320,7 +320,7 @@ Identical route shape to NFL, with these sport-specific differences.
 
 ### `GET /nba/events`
 
-Same week-scoping-equivalent (day-grouped, not week-grouped -- NBA has no week numbering) and caching-audit-trail contract as NFL's own `/nfl/events`. Each event carries predicted winner/margin/score plus its **top-5** predicted leaders across `scoring`/`rebounding`/`assists` (bumped from an original top-2, see the `playoff-bracket-feature` memory), and, for a playoff-series game, live series-record awareness (e.g. "2-1") alongside the predicted final series score (e.g. "predicted 4-2"). No `venue_city`/`venue_state` gap -- both are served (a real bug, fixed 2026-08-19/20).
+Same week-scoping-equivalent (day-grouped, not week-grouped -- NBA has no week numbering) and caching-audit-trail contract as NFL's own `/nfl/events`. Each event carries predicted winner/margin/score plus its **top-5** predicted leaders across `scoring`/`rebounding`/`assists`, its **top-3** across `threes`/`steals`/`blocks`, and, for a playoff-series game, live series-record awareness (e.g. "2-1") alongside the predicted final series score (e.g. "predicted 4-2"). No `venue_city`/`venue_state` gap -- both are served (a real bug, fixed 2026-08-19/20).
 
 ### `GET /nba/models`
 
@@ -375,7 +375,7 @@ Identical contract to `/nfl/live-scores` -- `player_stats` keys are `points`/`re
 
 ### `GET /nba/predictions/events/{event_id}` and `.../players/{entity_id}`
 
-Same contract as NFL's own. `leaders` has **no** position-based categories (`passing`/`rushing`/etc.) -- basketball has no single-player-dominates concept the way a QB does, so the three categories are `scoring`/`rebounding`/`assists`, each always a list (up to 5 candidates, re-sorted by this game's own predicted value, not recent-volume order). Player-prop `stat` values (`Terraform/dynamodb-sport-registry.tf`'s `nba_player_prop_stats`): `points`, `rebounds`, `assists`, `steals`, `blocks`, `three_pointers_made`.
+Same contract as NFL's own. `leaders` has **no** position-based categories (`passing`/`rushing`/etc.) -- basketball has no single-player-dominates concept the way a QB does, so the categories are `scoring`/`rebounding`/`assists` (up to 5 candidates each) and `threes`/`steals`/`blocks` (up to 3), each always a list (re-sorted by this game's own predicted value, not recent-volume order). Player-prop `stat` values (`Terraform/dynamodb-sport-registry.tf`'s `nba_player_prop_stats`): `points`, `rebounds`, `assists`, `steals`, `blocks`, `three_pointers_made`.
 
 ## NCAAMBB routes (`/ncaambb/*`) -- live
 
@@ -383,7 +383,7 @@ Identical route shape to NBA, with these differences.
 
 ### `GET /ncaambb/events`
 
-Day-grouped, same as NBA. Each event additionally carries a conference-game flag; predicted leaders use the same `scoring`/`rebounding`/`assists` categories as NBA (basketball's leader categories port near-exact, confirmed to match).
+Day-grouped, same as NBA. Each event additionally carries a conference-game flag; predicted leaders use the same `scoring`/`rebounding`/`assists`/`threes`/`steals`/`blocks` categories as NBA (basketball's leader categories port near-exact, confirmed to match).
 
 ### `GET /ncaambb/models`
 
@@ -447,7 +447,7 @@ Identical contract to `/nfl/live-scores` -- `player_stats` keys match NBA's (`po
 
 ### `GET /ncaambb/predictions/events/{event_id}` and `.../players/{entity_id}`
 
-Identical contract to NBA's own, including the `scoring`/`rebounding`/`assists` `leaders` shape. Player-prop `stat` values (`Terraform/dynamodb-sport-registry.tf`'s `ncaambb_player_prop_stats`) -- same 6 names as NBA: `points`, `rebounds`, `assists`, `steals`, `blocks`, `three_pointers_made`.
+Identical contract to NBA's own, including the `leaders` shape. Player-prop `stat` values (`Terraform/dynamodb-sport-registry.tf`'s `ncaambb_player_prop_stats`) -- same 6 names as NBA: `points`, `rebounds`, `assists`, `steals`, `blocks`, `three_pointers_made`.
 
 ## NHL routes (`/nhl/*`) -- live
 

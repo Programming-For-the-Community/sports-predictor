@@ -50,7 +50,7 @@ class TestBinaryLogLossScorer:
     the data can support), a TimeSeriesSplit validation fold that small
     can still land on a single class, and sklearn's default "neg_log_loss"
     scoring string infers its label set from that one fold's own y_true,
-    raising ValueError instead of scoring it. _BINARY_LOG_LOSS_SCORER
+    raising ValueError instead of scoring it. _binary_log_loss_scorer
     passes labels=[0, 1] explicitly so a degenerate fold scores instead of
     crashing the whole search."""
 
@@ -65,9 +65,22 @@ class TestBinaryLogLossScorer:
         X_val = pd.DataFrame({"a": [1.5, 2.5]})
         y_val = pd.Series([0, 0])
 
-        score = model_types._BINARY_LOG_LOSS_SCORER(model, X_val, y_val)
+        score = model_types._binary_log_loss_scorer(model, X_val, y_val)
 
         assert isinstance(score, float)
+
+    @pytest.mark.parametrize("label", [0, 1])
+    def test_scores_an_estimator_trained_on_a_single_class(self, label):
+        from sklearn.ensemble import RandomForestClassifier
+
+        X = pd.DataFrame({"a": [1.0, 2.0]})
+        model = RandomForestClassifier(n_estimators=2).fit(X, pd.Series([label, label]))
+
+        right = model_types._binary_log_loss_scorer(model, X, pd.Series([label, label]))
+        wrong = model_types._binary_log_loss_scorer(model, X, pd.Series([1 - label, 1 - label]))
+
+        assert right == pytest.approx(0.0, abs=1e-9)
+        assert np.isfinite(wrong) and wrong < -10
 
     def test_the_default_neg_log_loss_string_scorer_really_does_crash_on_the_same_fold(self):
         """Confirms this is a genuine before/after, not a test that would
@@ -173,6 +186,15 @@ class TestRunRandomizedSearchWithEarlyStopping:
         assert mock_search_cls.call_count == 1 + model_types._EARLY_STOP_PATIENCE_BATCHES
         assert result.best_params_ == {"x": 1}
         assert result.best_score_ == -1.0
+
+    def test_raises_when_no_iteration_has_a_finite_score(self):
+        searches = [self._mock_search(float("nan"), {"x": 1}) for _ in range(5)]
+
+        with patch.object(model_types, "RandomizedSearchCV", side_effect=searches), pytest.raises(ValueError, match="no finite score"):
+            model_types._run_randomized_search_with_early_stopping(
+                MagicMock(), {"x": [1]}, _df(), pd.Series([1.0, 2.0, 3.0, 4.0]),
+                "neg_root_mean_squared_error", MagicMock(), max_iter=50, random_state=0, n_jobs=1, verbose=0, label="test",
+            )
 
     def test_does_not_stop_while_still_improving(self):
         # Every batch improves by a lot -- should run the full max_iter's
@@ -294,7 +316,7 @@ class TestXGBoostClassifierAdapter:
              patch.object(model_types.xgb, "XGBClassifier", return_value=mock_fitted) as mock_cls:
             estimator, params = adapter.tune_and_fit(_df(), pd.Series([0, 1, 0, 1]))
 
-        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._BINARY_LOG_LOSS_SCORER
+        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._binary_log_loss_scorer
         mock_cls.assert_called_with(objective="binary:logistic", eval_metric="logloss", max_depth=3)
         assert estimator == "the-booster"
         assert params == {"max_depth": 3}
@@ -378,7 +400,7 @@ class TestLogisticRegressionAdapter:
             estimator, params = adapter.tune_and_fit(_df(), pd.Series([0, 1, 0, 1]))
 
         assert params == {"C": 1.0, "penalty": "l2"}
-        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._BINARY_LOG_LOSS_SCORER
+        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._binary_log_loss_scorer
         mock_pipeline.set_params.assert_called_once_with(model__C=1.0, model__penalty="l2")
         assert estimator is mock_pipeline
 
@@ -509,7 +531,7 @@ class TestRandomForestAdapters:
              patch.object(adapter, "_build_pipeline", return_value=mock_pipeline):
             estimator, params = adapter.tune_and_fit(_df(), pd.Series([0, 1, 0, 1]))
 
-        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._BINARY_LOG_LOSS_SCORER
+        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._binary_log_loss_scorer
         assert params == {"n_estimators": 200}
         assert estimator is mock_pipeline
 
@@ -687,7 +709,7 @@ class TestMLPAdapters:
              patch.object(adapter, "_build_pipeline", return_value=mock_pipeline):
             estimator, params = adapter.tune_and_fit(_df(), pd.Series([0, 1, 0, 1]))
 
-        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._BINARY_LOG_LOSS_SCORER
+        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._binary_log_loss_scorer
         assert params == {"alpha": 0.01}
         assert estimator is mock_pipeline
 
@@ -704,6 +726,55 @@ class TestMLPAdapters:
         pipeline = adapter._build_pipeline()
 
         assert [name for name, _ in pipeline.steps] == ["impute", "scale", "model"]
+
+
+class TestMLPRegressorTargetScaling:
+    PARAMS = {"hidden_layer_sizes": (32,), "alpha": 0.01, "learning_rate_init": 0.01}
+
+    def _scores(self):
+        rng = np.random.default_rng(0)
+        X = pd.DataFrame(rng.normal(size=(400, 3)), columns=["a", "b", "c"])
+        return X, pd.Series(115 + 8 * X["a"] + rng.normal(size=400))
+
+    def test_predictions_are_in_the_targets_own_units(self):
+        X, y = self._scores()
+        adapter = model_types.MLPRegressorAdapter()
+
+        predictions = adapter.predict(adapter.fit(X, y, self.PARAMS), X)
+
+        assert np.sqrt(np.mean((predictions - y) ** 2)) < y.std() / 2
+
+    def test_the_network_itself_sees_a_standardized_target(self):
+        X, y = self._scores()
+        model = model_types.MLPRegressorAdapter().fit(X, y, self.PARAMS).named_steps["model"]
+
+        assert model.transformer_.mean_[0] == pytest.approx(y.mean())
+        assert model.regressor_.hidden_layer_sizes == (32,)
+
+    def test_accepts_recency_weights(self):
+        X, y = self._scores()
+        adapter = model_types.MLPRegressorAdapter()
+
+        weighted = adapter.fit(X, y, self.PARAMS, sample_weight=np.linspace(0.1, 1.0, len(y)))
+
+        assert adapter.predict(weighted, X).shape == (400,)
+
+    def test_survives_serialization(self):
+        X, y = self._scores()
+        adapter = model_types.MLPRegressorAdapter()
+        fitted = adapter.fit(X, y, self.PARAMS)
+
+        restored = adapter.deserialize(adapter.serialize(fitted))
+
+        assert adapter.predict(restored, X) == pytest.approx(adapter.predict(fitted, X))
+
+    def test_tuned_hyperparameters_keep_their_plain_names(self):
+        X, y = self._scores()
+
+        with patch.object(model_types, "_MLP_SEARCH_ITERATIONS", 1), patch.object(model_types, "_MLP_CV_SPLITS", 2),              patch.object(model_types, "_EARLY_STOP_MIN_BATCH_SIZE", 1):
+            _, params = model_types.MLPRegressorAdapter().tune_and_fit(X, y)
+
+        assert set(params) == {"hidden_layer_sizes", "alpha", "learning_rate_init"}
 
 
 class TestLightGBMAdapters:
@@ -740,7 +811,7 @@ class TestLightGBMAdapters:
              patch.object(model_types, "_lgbm_estimator_classes", return_value=(mock_classifier_cls, mock_regressor_cls)):
             estimator, params = adapter.tune_and_fit(_df(), pd.Series([0, 1, 0, 1]))
 
-        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._BINARY_LOG_LOSS_SCORER
+        assert mock_search_cls.call_args.kwargs["scoring"] is model_types._binary_log_loss_scorer
         mock_classifier_cls.assert_called_with(
             objective="binary", verbosity=-1, random_state=model_types._LGBM_RANDOM_STATE, num_leaves=31,
         )
