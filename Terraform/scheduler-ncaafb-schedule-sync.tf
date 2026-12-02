@@ -15,17 +15,16 @@
 # ordering (see those files' own comments) and noticing NCAAFB had no
 # schedule-sync scheduler to check the ordering of at all.
 #
-# Weekly, Thursday 10:00 UTC -- same day as, and 4 hours before,
-# scheduler-ncaafb-season-projection.tf (Thu 14:00 UTC), so that week's
-# projection always uses a freshly synced schedule from the very start
-# (built correctly the first time, rather than needing the same after-
-# the-fact reorder NFL/PGA's own schedulers just needed).
+# Thursday 10:00 UTC -- same day as, and 4 hours before, scheduler-ncaafb-
+# season-projection.tf (Thu 14:00 UTC), so that week's projection always
+# uses a freshly synced schedule -- and Monday 10:00 UTC, so the playoff
+# field is in the morning after Selection Sunday.
 resource "aws_scheduler_schedule" "ncaafb_schedule_sync" {
   name        = "${var.project}-ncaafb-schedule-sync"
-  description = "Invokes the ncaafb-schedule-sync Lambda weekly, Thu 10:00 UTC, to seed/refresh every week of the current NCAAFB season."
+  description = "Invokes the ncaafb-schedule-sync Lambda Mon and Thu 10:00 UTC, to seed/refresh every week of the current NCAAFB season."
   group_name  = aws_scheduler_schedule_group.sports_predictor.name
 
-  schedule_expression          = "cron(0 10 ? * THU *)"
+  schedule_expression          = "cron(0 10 ? * MON,THU *)"
   schedule_expression_timezone = "UTC"
 
   flexible_time_window {

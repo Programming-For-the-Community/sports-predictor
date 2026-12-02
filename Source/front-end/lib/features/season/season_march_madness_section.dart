@@ -22,7 +22,9 @@ class MarchMadnessSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final regionOrder = bracket.regions.keys.toList()..sort();
+    final regionOrder = bracket.regionOrder.length == bracket.regions.length && bracket.regionOrder.every(bracket.regions.containsKey)
+        ? bracket.regionOrder
+        : (bracket.regions.keys.toList()..sort());
     final canGrid = regionOrder.length == 4 && bracket.finalFour.length == 2 && bracket.championship != null;
     final odds = bracket.roundOdds;
 

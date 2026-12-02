@@ -46,4 +46,25 @@ void main() {
     expect(layout.slots[0], [0, 1, 2]);
     expect(layout.slots[1], [2, 0.5]);
   });
+
+  test('a 24-team playoff: eight byes, every first-round game level with the game it feeds', () {
+    const order = [1, 8, 4, 5, 2, 7, 3, 6];
+    String t(int seed) => 's$seed';
+    final rounds = [
+      BracketRound(round: 'First Round', matchups: [for (final s in order) _game(t(17 - s), t(16 + s), t(17 - s))]),
+      BracketRound(round: 'Second Round', matchups: [for (final s in order) _game(t(s), t(17 - s), t(s))]),
+      BracketRound(round: 'Quarterfinals', matchups: [for (final (a, b) in [(1, 8), (4, 5), (2, 7), (3, 6)]) _game(t(a), t(b), t(a))]),
+      BracketRound(round: 'Semifinals', matchups: [_game('s1', 's4', 's1'), _game('s2', 's3', 's2')]),
+      BracketRound(round: 'National Championship', matchups: [_game('s1', 's2', 's1')]),
+    ];
+
+    final layout = computeBracketSlotLayout(rounds);
+
+    expect(layout.slots[0], [0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(layout.slots[1], layout.slots[0]);
+    expect(layout.slots[2], [0.5, 2.5, 4.5, 6.5]);
+    expect(layout.slots[4], [3.5]);
+    expect(layout.connections.where((c) => c.isSkip), isEmpty);
+    expect(layout.connections, hasLength(8 + 8 + 4 + 2));
+  });
 }

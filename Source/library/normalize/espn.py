@@ -87,6 +87,8 @@ def _event_status(status: dict) -> str:
 
 
 MAX_POLL_RANK = 25
+# ESPN's season.type for the postseason.
+POSTSEASON_TYPE = 3
 
 
 def _periods(competition: dict) -> int | None:
@@ -94,14 +96,17 @@ def _periods(competition: dict) -> int | None:
     return max((len(c.get("linescores") or []) for c in competition["competitors"]), default=0) or None
 
 
-def _poll_ranks(competition: dict) -> dict:
+def _poll_ranks(event: dict, competition: dict, sport: str) -> dict:
     """{home,away}_current_rank: the scoreboard's AP rank going into the
-    game, for ranked sides only (99 means unranked)."""
+    game, for ranked sides only (99 means unranked). In a college basketball
+    postseason game the same field is the tournament seed, stored as
+    {home,away}_seed instead."""
+    field = "seed" if sport == "ncaambb" and event["season"]["type"] == POSTSEASON_TYPE else "current_rank"
     ranks = {}
     for competitor in competition["competitors"]:
         rank = (competitor.get("curatedRank") or {}).get("current")
         if competitor.get("homeAway") in ("home", "away") and isinstance(rank, int) and 1 <= rank <= MAX_POLL_RANK:
-            ranks[f"{competitor['homeAway']}_current_rank"] = rank
+            ranks[f"{competitor['homeAway']}_{field}"] = rank
     return ranks
 
 
@@ -173,7 +178,7 @@ def scoreboard_event_to_event_item(event: dict, sport: str) -> dict:
     if (odds := _pregame_odds(event, competition)) is not None:
         item[PREGAME_ODDS] = odds
 
-    item.update(_poll_ranks(competition))
+    item.update(_poll_ranks(event, competition, sport))
 
     # Sport-agnostic passthrough of ESPN's "notes" headline. Scoreboard
     # events carry it on the competition (competitions[0].notes); the

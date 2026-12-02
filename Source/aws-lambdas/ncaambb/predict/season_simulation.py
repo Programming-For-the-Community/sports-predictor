@@ -42,11 +42,8 @@ which named region isn't real committee data (unknown before Selection
 Sunday, and this project doesn't try to predict it), but the 4 names
 themselves are fixed and known well in advance, unlike a placeholder
 label. REGION_NAMES is kept in alphabetical order deliberately --
-season_page.dart derives its own left/right grid pairing by sorting
-these same names, so this order is what determines which 2 regions
-converge into which Final Four game (see project_march_madness_bracket's
-own region_champions pairing below); reordering this list changes that
-pairing on both ends at once.
+it is the default Final Four pairing (the payload's region_order), and app
+builds that don't read region_order sort these same names.
 
 Monte Carlo (simulate_season): DEFAULT_SIMULATIONS is deliberately lower
 than every other sport's 1000 (see this module's own constant) --

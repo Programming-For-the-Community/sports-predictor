@@ -471,6 +471,7 @@ class MarchMadnessBracket {
     this.championship,
     this.champion,
     this.roundOdds,
+    this.regionOrder = const [],
   });
 
   final List<BracketMatchup> firstFour;
@@ -481,6 +482,10 @@ class MarchMadnessBracket {
   /// land in which named region isn't real committee data (unknown before
   /// Selection Sunday), but the 4 names themselves are fixed.
   final Map<String, RegionBracket> regions;
+
+  /// The regions in Final Four order: the first two meet, and the last two.
+  /// Empty when the payload doesn't say.
+  final List<String> regionOrder;
 
   /// The 2 Final Four matchups (region champion vs region champion).
   final List<BracketMatchup> finalFour;
@@ -505,6 +510,7 @@ class MarchMadnessBracket {
         teamNames: (json['team_names'] as Map<String, dynamic>? ?? {})
             .map((teamId, info) => MapEntry(teamId, BracketTeamName.fromJson(info as Map<String, dynamic>))),
         roundOdds: RoundOdds.fromBracketJson(json),
+        regionOrder: (json['region_order'] as List<dynamic>? ?? []).cast<String>(),
       );
 }
 

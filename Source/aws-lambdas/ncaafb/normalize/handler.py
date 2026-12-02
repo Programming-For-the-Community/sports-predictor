@@ -82,9 +82,11 @@ def _cancel_stale_scheduled_events(storage: PipelineStorage) -> int:
 
 def _process_games(payload: list, key: str) -> None:
     storage = _get_storage()
-    for game in payload:
+    # A playoff game whose teams aren't known yet has no team ids.
+    games = [game for game in payload if game.get("homeId") is not None and game.get("awayId") is not None]
+    for game in games:
         storage.upsert_event(game_to_event_item(game, SPORT))
-    logger.info("Upserted %d events from %s", len(payload), key)
+    logger.info("Upserted %d events from %s", len(games), key)
 
 
 def _preserve_roster_position(storage: PipelineStorage, entity: dict) -> None:

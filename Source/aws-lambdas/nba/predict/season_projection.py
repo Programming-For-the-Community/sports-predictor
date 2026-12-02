@@ -35,7 +35,8 @@ logger = logging.getLogger("nba-predict")
 # count as "real playoff bracket" games for the bracket simulation
 # below; a coincidental regular-season rematch between the same two teams
 # never collides since neither type is 2 (regular season).
-POSTSEASON_TYPES = {3, 5}
+POSTSEASON_TYPE = 3
+POSTSEASON_TYPES = {POSTSEASON_TYPE, 5}
 
 SPORT = "nba"
 
@@ -51,6 +52,7 @@ PLAYER_PROP_STATS = ["points", "rebounds", "assists", "steals", "blocks", "three
 # Group-play games only; knockout games carry their own round's note (see
 # _is_cup_knockout_game).
 CUP_GROUP_PLAY_NOTE = "NBA Cup - Group Play"
+CUP_CHAMPIONSHIP_NOTE = "NBA Cup Championship"
 
 
 def _current_season_events(storage: FeatureStorage) -> tuple[list[dict], list[dict], list[dict], int | None]:
@@ -78,6 +80,22 @@ def _record_game_result(
     if is_cup_group_game:
         cup_wins[entity_id] = cup_wins.get(entity_id, 0) + (1 if won else 0)
         cup_losses[entity_id] = cup_losses.get(entity_id, 0) + (0 if won else 1)
+
+
+def _is_regular_season_game(event: dict) -> bool:
+    """A game that counts in the standings: not the postseason, and not the
+    Cup championship."""
+    return event.get("season_type") not in POSTSEASON_TYPES and event.get("tournament_note") != CUP_CHAMPIONSHIP_NOTE
+
+
+def _head_to_head(completed: list[dict]) -> Counter:
+    """(winner, loser) -> games."""
+    games: Counter = Counter()
+    for event in completed:
+        home_away, result = _home_and_away(event), _actual_result(event)
+        if home_away is not None and result is not None:
+            games[home_away if result["home_won"] else home_away[::-1]] += 1
+    return games
 
 
 def _completed_game_records(completed: list[dict]) -> tuple[dict, dict, dict, dict, dict]:
@@ -130,7 +148,8 @@ def _remaining_game_inputs(scheduled: list[dict]) -> tuple[list[tuple[str, str]]
         if home_away is None:
             continue
         home_id, away_id = home_away
-        remaining_games.append((home_id, away_id))
+        if _is_regular_season_game(event):
+            remaining_games.append((home_id, away_id))
         if event.get("tournament_note") == CUP_GROUP_PLAY_NOTE:
             remaining_cup_games.append((home_id, away_id))
         team_next_event.setdefault(home_id, event["event_key"])
@@ -147,14 +166,16 @@ def _season_standings_inputs(storage: FeatureStorage) -> dict:
     # standings reset every year regardless of Elo. compute_elo_ratings
     # below gets the FULL (unscoped) history instead, since it does its
     # own season-boundary regression (see that function's docstring).
-    wins, losses, point_differential, cup_wins, cup_losses = _completed_game_records(completed)
+    regular_season = [e for e in completed if _is_regular_season_game(e)]
+    wins, losses, point_differential, cup_wins, cup_losses = _completed_game_records(regular_season)
     cup_head_to_head, cup_point_differential = _cup_group_tiebreaks(completed)
     _, current_ratings = sport_elo_ratings("nba", all_completed, as_of_season=current_season)
     remaining_games, remaining_cup_games, team_next_event = _remaining_game_inputs(scheduled)
 
     return {
         "current_season": current_season,
-        "completed_event_keys": {e["event_key"] for e in completed},
+        "completed_event_keys": {e["event_key"] for e in regular_season},
+        "head_to_head": _head_to_head(regular_season),
         "home_edge": measured_home_edge(all_completed),
         "wins": wins,
         "losses": losses,
@@ -412,13 +433,88 @@ def _conference_rounds(play_round, direct_seeds: list[str], play_in_seeds: list[
     return [play_in, game3, quarterfinals, semifinals, final], champion[0]
 
 
+PLAY_IN_TYPE = 5
+_PLAY_IN_SEEDS = {"7th Place vs 8th Place": (7, 8), "9th Place vs 10th Place": (9, 10)}
+
+
+def _games_by_pair(events: list[dict], teams: set[str]) -> dict[frozenset, list[dict]]:
+    """One conference's real games, by pair, in order."""
+    pairs: dict[frozenset, list[dict]] = {}
+    for event in sorted(events, key=lambda e: e.get("kickoff_time") or e.get("event_date") or ""):
+        home_away = _home_and_away(event)
+        if home_away is not None and set(home_away) <= teams:
+            pairs.setdefault(frozenset(home_away), []).append(event)
+    return pairs
+
+
+def _play_in_seeds(events: list[dict], teams: set[str]) -> dict[int, str]:
+    """Seeds 7-10 from the play-in games' own headlines, the better seed at home."""
+    seeds = {}
+    for event in events:
+        home_away = _home_and_away(event)
+        numbers = next((n for label, n in _PLAY_IN_SEEDS.items() if label in (event.get("tournament_note") or "")), None)
+        if event.get("season_type") == PLAY_IN_TYPE and numbers is not None and home_away is not None and set(home_away) <= teams:
+            seeds.update(zip(numbers, home_away))
+    return seeds
+
+
+def _pair_winner(games: list[dict]) -> str | None:
+    for event in games:
+        if event.get("status") == "completed":
+            home_id, away_id = _home_and_away(event)
+            return home_id if _actual_result(event)["home_won"] else away_id
+    return None
+
+
+def _place_series(series: list[tuple[str, str]], seeds: dict[int, str], order: list[str], later_pairs: list[frozenset]) -> dict[int, tuple[str, str]]:
+    """{host seed: (host, visitor)}. A host facing the 7 or 8 seed is 2 or 1;
+    the other two are 3 and 4 by who they meet next once that's known, else
+    by `order`."""
+    visitors = {seeds[n]: 9 - n for n in (7, 8) if n in seeds}
+    placed = {visitors[visitor]: (host, visitor) for host, visitor in series if visitor in visitors}
+    rest = sorted((s for s in series if s not in placed.values()), key=lambda s: order.index(s[0]) if s[0] in order else len(order))
+    if len(rest) != 2:
+        return placed
+
+    def meet(host_seed: int, series_: tuple[str, str]) -> bool:
+        return host_seed in placed and any(pair & set(placed[host_seed]) and pair & set(series_) for pair in later_pairs)
+
+    # The winner of 1v8 meets 4v5's, 2v7's meets 3v6's.
+    if meet(1, rest[0]) or meet(2, rest[1]):
+        rest.reverse()
+    return placed | {3: rest[0], 4: rest[1]}
+
+
+def _real_seeds(order: list[str], events: list[dict], teams: set[str]) -> list[str]:
+    """`order`'s ten seeds with the real ones in place: 7-10 from the
+    play-in, 1-6 from the first-round series (Game 1's host is the better
+    seed)."""
+    seeds = _play_in_seeds(events, teams)
+    play_in = _games_by_pair([e for e in events if e.get("season_type") == PLAY_IN_TYPE], teams)
+    series = _games_by_pair([e for e in events if e.get("season_type") == POSTSEASON_TYPE], teams)
+    first_round = [_home_and_away(games[0]) for games in list(series.values())[:4]]
+    first_round = [pair for i, pair in enumerate(first_round) if not any(set(pair) & set(other) for other in first_round[:i])]
+
+    winner_78 = _pair_winner(play_in.get(frozenset(filter(None, (seeds.get(7), seeds.get(8)))), []))
+    if winner_78 is not None and len(first_round) == 4:
+        eight = next((v for _, v in first_round if v in seeds.values() and v != winner_78), None)
+        bracket_seeds = {7: winner_78, **({8: eight} if eight else {})}
+        for host_seed, (host, visitor) in _place_series(first_round, bracket_seeds, order, list(series)[4:]).items():
+            seeds[host_seed] = host
+            if host_seed > 2:
+                seeds[9 - host_seed] = visitor
+    spare = [team for team in order if team not in seeds.values()]
+    return [seeds[n] if n in seeds else spare.pop(0) for n in range(1, len(order) + 1)]
+
+
 def _bracket_payload(
     storage: FeatureStorage, s3, predictions_table, season_inputs: dict, simulation: dict[str, dict],
 ) -> dict:
     """The full NBA playoff bracket (both conferences, play-in included,
     plus the Finals) as one simulated run -- see library.serving.
-    bracket_simulation. Seeds from real wins/point differential once the
-    regular season is over, else from simulate_season's projected_wins."""
+    bracket_simulation. Seeds from the real play-in and first-round games
+    where they're set (_real_seeds), else from real wins once the regular
+    season is over, else from simulate_season's projected_wins."""
     if not season_inputs["remaining_games"]:
         wins = season_inputs["wins"]
     else:
@@ -427,9 +523,13 @@ def _bracket_payload(
     conferences = season_simulation._teams_by_conference()
     conference_of = {team: conference for conference, teams in conferences.items() for team in teams}
     home_advantage = season_simulation.DEFAULT_HOME_ADVANTAGE
+    events = bracket_projection.real_postseason_events(
+        storage, SPORT, season_inputs["current_season"], lambda event: event.get("season_type") in POSTSEASON_TYPES,
+    )
     seeded = {}
     for conference, teams in conferences.items():
-        seeds = season_simulation._seed_conference(teams, wins, point_differential)
+        seeds = season_simulation._seed_conference(teams, wins, point_differential, season_inputs.get("head_to_head"))
+        seeds = _real_seeds(seeds[:season_simulation.PLAY_IN_FIELD_SIZE], events, set(teams))
         seeded[conference] = (seeds[:season_simulation.DIRECT_PLAYOFF_SEEDS], seeds[season_simulation.DIRECT_PLAYOFF_SEEDS:season_simulation.PLAY_IN_FIELD_SIZE])
 
     def record(team: str) -> tuple:
@@ -450,9 +550,6 @@ def _bracket_payload(
             return None
         return team_a if record(team_a) > record(team_b) else team_b
 
-    events = bracket_projection.real_postseason_events(
-        storage, SPORT, season_inputs["current_season"], lambda event: event.get("season_type") in POSTSEASON_TYPES,
-    )
     real = RealPostseason(events, bracket_projection.logged_home_probability(event_prediction, storage, s3, predictions_table, logger))
     engine = BracketSimulation(
         real, _matchup_rules(season_inputs["current_ratings"]), tiebreak=tiebreak, home_edge=season_inputs["home_edge"],
@@ -524,6 +621,10 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
     except Exception:
         logger.exception("Failed to build season bracket")
         bracket = None
+    if not season_inputs["remaining_games"]:
+        bracket_projection.apply_bracket_odds(
+            standings, bracket, {"Playoffs": "playoff_probability", "Title": "championship_probability"},
+        )
 
     return {
         "sport": SPORT,

@@ -189,6 +189,31 @@ void main() {
     });
   });
 
+  group('MarchMadnessSection region order', () {
+    MarchMadnessBracket ordered(List<String> regionOrder) => MarchMadnessBracket(
+          firstFour: const [],
+          regions: {'A': _region('a'), 'B': _region('b'), 'C': _region('c'), 'D': _region('d')},
+          finalFour: [_m('a1', 'd1'), _m('b1', 'c1')],
+          championship: _m('a1', 'b1', winner: 'a1'),
+          teamNames: const {},
+          regionOrder: regionOrder,
+        );
+
+    for (final (given, shown) in [(['A', 'D', 'B', 'C'], ['A', 'D', 'B', 'C']), (<String>[], ['A', 'B', 'C', 'D']), (['A', 'X', 'B', 'C'], ['A', 'B', 'C', 'D'])]) {
+      testWidgets('$given draws the grid as $shown', (tester) async {
+        await tester.pumpWidget(_app(MarchMadnessSection(sport: 'ncaambb', bracket: ordered(given))));
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<MarchMadnessGrid>(find.byType(MarchMadnessGrid)).regionOrder, shown);
+      });
+    }
+
+    test('is read from the payload', () {
+      expect(MarchMadnessBracket.fromJson({'region_order': ['East', 'South']}).regionOrder, ['East', 'South']);
+      expect(MarchMadnessBracket.fromJson({}).regionOrder, isEmpty);
+    });
+  });
+
   group('empty states', () {
     testWidgets('leaderboards not computed', (tester) async {
       await tester.pumpWidget(_app(const SeasonLeaderboards(leaderboards: null)));

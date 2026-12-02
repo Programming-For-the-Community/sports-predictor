@@ -75,12 +75,26 @@ def _teams_by_division() -> dict[str, list[str]]:
     return result
 
 
-def _seed_conference(teams: list[str], wins: dict[str, int], point_differential: dict[str, int]) -> list[str]:
+def _seed_conference(
+    teams: list[str], wins: dict[str, int], point_differential: dict[str, int], head_to_head: dict[tuple[str, str], int] | None = None,
+) -> list[str]:
     """Seeds 1..len(teams) for one conference, best record first, by
     conference win total (no guaranteed division-winner seed). Ties broken
-    by point differential, then arbitrarily (list order) if still tied."""
-    def sort_key(team_id: str) -> tuple[int, int]:
-        return (wins.get(team_id, 0), point_differential.get(team_id, 0))
+    by the tied teams' games against each other (`head_to_head`: (winner,
+    loser) -> games), then point differential, then arbitrarily (list
+    order)."""
+    tied: dict[int, list[str]] = {}
+    for team_id in teams:
+        tied.setdefault(wins.get(team_id, 0), []).append(team_id)
+
+    def against_tied(team_id: str) -> float:
+        others = [t for t in tied[wins.get(team_id, 0)] if t != team_id]
+        won = sum((head_to_head or {}).get((team_id, t), 0) for t in others)
+        lost = sum((head_to_head or {}).get((t, team_id), 0) for t in others)
+        return won / (won + lost) if won + lost else 0.5
+
+    def sort_key(team_id: str) -> tuple[float, float, float]:
+        return (wins.get(team_id, 0), against_tied(team_id), point_differential.get(team_id, 0))
     return sorted(teams, key=sort_key, reverse=True)
 
 

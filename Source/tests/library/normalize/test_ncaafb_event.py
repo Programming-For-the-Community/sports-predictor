@@ -97,6 +97,22 @@ class TestGameToEventItem:
         item = game_to_event_item(_game(playoff={"competition": "cfp", "round": "first_round"}), "ncaafb")
         assert item["is_playoff_game"] is True
 
+    def test_a_playoff_games_seeds_and_round_are_kept(self):
+        playoff = {"competition": "cfp", "round": "first_round", "homeSeed": 5, "awaySeed": 12}
+
+        item = game_to_event_item(_game(playoff=playoff), "ncaafb")
+
+        assert (item["home_seed"], item["away_seed"], item["playoff_round"]) == (5, 12, "first_round")
+        assert "home_seed" not in game_to_event_item(_game(), "ncaafb")
+
+    def test_a_conference_title_game_is_two_members_and_a_championship_note(self):
+        title = {"homeConference": "SEC", "awayConference": "SEC", "notes": "SEC Championship"}
+
+        assert game_to_event_item(_game(**title), "ncaafb")["conference_title_game"] is True
+        assert game_to_event_item(_game(**{**title, "awayConference": "Big Ten"}), "ncaafb")["conference_title_game"] is False
+        assert game_to_event_item(_game(**{**title, "seasonType": "postseason"}), "ncaafb")["conference_title_game"] is False
+        assert game_to_event_item(_game(), "ncaafb")["conference_title_game"] is False
+
     def test_is_playoff_game_false_for_an_ordinary_bowl(self):
         item = game_to_event_item(_game(seasonType="postseason", notes="Cricket Celebration Bowl"), "ncaafb")
         assert item["is_playoff_game"] is False

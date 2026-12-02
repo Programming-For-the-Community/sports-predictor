@@ -76,7 +76,8 @@ def _remaining_game_inputs(scheduled: list[dict]) -> tuple[list[tuple[str, str]]
         if home_away is None:
             continue
         home_id, away_id = home_away
-        remaining_games.append((home_id, away_id))
+        if event.get("season_type") != POSTSEASON_TYPE:
+            remaining_games.append((home_id, away_id))
         team_next_event.setdefault(home_id, event["event_key"])
         team_next_event.setdefault(away_id, event["event_key"])
     return remaining_games, team_next_event
@@ -91,7 +92,9 @@ def _season_standings_inputs(storage: FeatureStorage) -> dict:
     # standings reset every year regardless of Elo. compute_elo_ratings
     # below gets the FULL (unscoped) history instead, since it does its
     # own season-boundary regression.
-    wins, losses, ties, point_differential, team_last_completed_date = _completed_game_records(completed)
+    wins, losses, ties, point_differential, team_last_completed_date = _completed_game_records(
+        [e for e in completed if e.get("season_type") != POSTSEASON_TYPE],
+    )
     _, current_ratings = sport_elo_ratings("nfl", all_completed, as_of_season=current_season)
     remaining_games, team_next_event = _remaining_game_inputs(scheduled)
 
@@ -255,11 +258,38 @@ def _conference_rounds(play_round, seeds: list[str], home_advantage: float):
     return [wild_card, divisional, championship], champion[0]
 
 
+WILD_CARD_GAMES = 3
+
+
+def _real_seeds(
+    seeds: list[str], events: list[dict], teams: set[str], wins: dict[str, int],
+) -> list[str]:
+    """`seeds` with the real ones once the conference's Wild Card games are
+    set: hosts are 2-4 and visitors 7-5, and the bye is the best seed not
+    playing."""
+    games = []
+    for event in sorted(events, key=lambda e: e.get("kickoff_time") or e.get("event_date") or ""):
+        home_away = _home_and_away(event)
+        if home_away is not None and set(home_away) <= teams:
+            games.append(home_away)
+    wild_card = games[:WILD_CARD_GAMES]
+    playing = {team for game in wild_card for team in game}
+    if len(playing) != 2 * WILD_CARD_GAMES:
+        return seeds
+    bye = next((team for team in seeds if team not in playing), None)
+    if bye is None:
+        return seeds
+
+    hosts = sorted(wild_card, key=lambda game: (-wins.get(game[0], 0), seeds.index(game[0]) if game[0] in seeds else len(seeds)))
+    return [bye, *(host for host, _ in hosts), *(visitor for _, visitor in reversed(hosts))]
+
+
 def _bracket_payload(
     storage: FeatureStorage, s3, predictions_table, season_inputs: dict, simulation: dict[str, dict],
 ) -> dict:
     """The full playoff bracket (both conferences + Super Bowl) as one
-    simulated run -- see library.serving.bracket_simulation. Seeds from real
+    simulated run -- see library.serving.bracket_simulation. Seeds from the
+    real Wild Card games once they're set (_real_seeds), else from real
     wins/point differential once the regular season is over, else from
     simulate_season's projected_wins."""
     if not season_inputs["remaining_games"]:
@@ -268,8 +298,14 @@ def _bracket_payload(
         wins = {team_id: projection["projected_wins"] for team_id, projection in simulation.items()}
     point_differential = season_inputs["point_differential"]
     conferences = season_simulation._divisions_by_conference()
+    events = bracket_projection.real_postseason_events(
+        storage, SPORT, season_inputs["current_season"], lambda event: event.get("season_type") == POSTSEASON_TYPE,
+    )
     seeded = {
-        conference: season_simulation._seed_conference(division_teams, wins, point_differential)[0]
+        conference: _real_seeds(
+            season_simulation._seed_conference(division_teams, wins, point_differential)[0], events,
+            {team for division in division_teams.values() for team in division}, wins,
+        )
         for conference, division_teams in conferences.items()
     }
     conference_of = {team: conference for conference, seeds in seeded.items() for team in seeds}
@@ -292,9 +328,6 @@ def _bracket_payload(
             return None
         return team_a if record(team_a) > record(team_b) else team_b
 
-    events = bracket_projection.real_postseason_events(
-        storage, SPORT, season_inputs["current_season"], lambda event: event.get("season_type") == POSTSEASON_TYPE,
-    )
     real = RealPostseason(events, bracket_projection.logged_home_probability(event_prediction, storage, s3, predictions_table, logger))
     engine = BracketSimulation(real, elo_rules(season_inputs["current_ratings"]), tiebreak=tiebreak)
     bracket = engine.run(topology, ROUND_ODDS_COLUMNS, group_of=conference_of.get)
@@ -347,6 +380,8 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
     except Exception:
         logger.exception("Failed to build season bracket")
         bracket = None
+    if not season_inputs["remaining_games"]:
+        bracket_projection.apply_bracket_odds(standings, bracket, {"Title": "championship_probability"})
 
     return {
         "sport": SPORT,

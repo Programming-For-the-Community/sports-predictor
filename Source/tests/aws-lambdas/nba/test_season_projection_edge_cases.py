@@ -145,3 +145,56 @@ class TestBuildSeasonProjectionSectionFailures:
         assert result["cup_bracket"] is None
         assert result["leaderboards"] == {}
         assert result["bracket"] is None
+
+
+def _playoff(key, home, away, season_type, note="", home_score=None, away_score=None, date="2026-04-18"):
+    status = "completed" if home_score is not None else "scheduled"
+    return {**_game(key, home, away, home_score, away_score, status=status, season_type=season_type), "tournament_note": note, "event_date": date}
+
+
+class TestRealSeeds:
+    TEAMS = [f"s{n}" for n in range(1, 11)]
+    PLAY_IN = [
+        _playoff("P1", "s8", "s7", 5, "NBA Play-In - East - 7th Place vs 8th Place", 90, 100, "2026-04-14"),
+        _playoff("P2", "s10", "s9", 5, "NBA Play-In - East - 9th Place vs 10th Place", 100, 90, "2026-04-14"),
+        _playoff("P3", "s8", "s10", 5, "NBA Play-In - East - 8th Seed Game", 100, 90, "2026-04-16"),
+    ]
+    # 3 and 4 swapped from the projection; s7 (the real 8) won its way to the 7 seed.
+    SERIES = [_playoff(f"S{h}", f"s{h}", f"s{v}", 3) for h, v in ((1, 8), (2, 7), (3, 5), (4, 6))]
+
+    def test_play_in_headlines_give_seeds_seven_to_ten(self):
+        assert season_projection._real_seeds(self.TEAMS, self.PLAY_IN, set(self.TEAMS))[6:] == ["s8", "s7", "s10", "s9"]
+
+    def test_first_round_series_give_the_top_six(self):
+        seeds = season_projection._real_seeds(self.TEAMS, self.PLAY_IN + self.SERIES, set(self.TEAMS))
+
+        assert seeds == ["s1", "s2", "s3", "s4", "s6", "s5", "s8", "s7", "s10", "s9"]
+
+    def test_the_second_round_settles_which_series_is_three_and_four(self):
+        second_round = _playoff("T1", "s1", "s3", 3, date="2026-05-04")
+
+        seeds = season_projection._real_seeds(self.TEAMS, [*self.PLAY_IN, *self.SERIES, second_round], set(self.TEAMS))
+
+        assert seeds[:6] == ["s1", "s2", "s4", "s3", "s5", "s6"]
+
+    def test_the_projection_stands_before_any_real_game(self):
+        assert season_projection._real_seeds(self.TEAMS, [], set(self.TEAMS)) == self.TEAMS
+
+    def test_only_this_conferences_games_count(self):
+        assert season_projection._real_seeds(self.TEAMS, self.PLAY_IN, {"x"}) == self.TEAMS
+
+
+class TestRegularSeasonOnly:
+    def test_postseason_and_the_cup_final_stay_out_of_the_standings(self):
+        games = [
+            _game("E1", "a", "b", 110, 100, season_type=2),
+            _game("E2", "b", "a", 110, 100, season_type=3),
+            {**_game("E3", "b", "a", 110, 100, season_type=2), "tournament_note": "NBA Cup Championship"},
+        ]
+
+        assert [e["event_key"] for e in games if season_projection._is_regular_season_game(e)] == ["E1"]
+
+    def test_head_to_head_breaks_a_tie_before_point_differential(self):
+        head_to_head = season_projection._head_to_head([_game("E1", "a", "b", 110, 100), _game("E2", "a", "b", None, 1)])
+
+        assert season_projection.season_simulation._seed_conference(["b", "a"], {"a": 50, "b": 50}, {"b": 300}, head_to_head) == ["a", "b"]

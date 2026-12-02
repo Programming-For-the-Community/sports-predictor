@@ -265,7 +265,7 @@ Identical route shape to NFL, with the following sport-specific differences.
 Same week-scoping/caching-audit-trail contract as NFL's own `/nfl/events`. Differences:
 - No exhibition-game filter -- NCAAFB has no Pro Bowl equivalent to exclude.
 - No `venue_city`/`venue_state` fields -- only `venue_name`.
-- `round` is `"CFP"` (a real 12-team College Football Playoff game), `"Bowl"` (any other postseason game), or `null` (regular season) -- coarser than NFL's per-round week-number mapping, since CFBD's postseason week numbering has no stable per-round meaning across ~40 unaffiliated bowls plus the CFP.
+- `round` is `"CFP"` (a real College Football Playoff game), `"Bowl"` (any other postseason game), or `null` (regular season) -- coarser than NFL's per-round week-number mapping, since CFBD's postseason week numbering has no stable per-round meaning across ~40 unaffiliated bowls plus the CFP.
 
 ### `GET /ncaafb/models`
 
@@ -273,7 +273,7 @@ Same shape as NFL's, plus one extra model: `national-ranking` (a regression-task
 
 ### `GET /ncaafb/season`
 
-Same route, **different standings shape** -- reflects a 12-team CFP field instead of NFL's division-based playoff structure, and has **no player-prop leaderboard at all** (`leaderboards` key doesn't exist in the response -- team outcomes only, no player-level season simulation for NCAAFB).
+Same route, **different standings shape** -- reflects the CFP field (12 teams through 2026, 24 from 2027 -- `season_simulation.CFP_FORMATS`; the real seeds replace the projected ones once the first round is set, and `bracket.real_field` says which) instead of NFL's division-based playoff structure, and has **no player-prop leaderboard at all** (`leaderboards` key doesn't exist in the response -- team outcomes only, no player-level season simulation for NCAAFB).
 
 **Response `200`**
 
@@ -367,7 +367,7 @@ Recomputed weekly, served from S3, same as NFL. **Genuinely different shape** --
 }
 ```
 
-`bracket` is play-in-aware (2 play-in games per conference feed the conference's 7/8 seed before the main 8-team-per-conference bracket starts, no reseeding between rounds) and best-of-7-series-aware end to end (prediction + live record), real-vs-projected reconciled as postseason games complete -- same 3-state design (`projected`/`scheduled`/`final`) as every other bracket in this project. `cup_bracket` is projected-only (no reconciliation) -- see `playoff-bracket-feature` memory for the still-unresolved NBA Cup knockout field-size discrepancy. `cup`/`cup_bracket` are both `null` outside a season with NBA Cup groups configured.
+`bracket` is play-in-aware (2 play-in games per conference feed the conference's 7/8 seed before the main 8-team-per-conference bracket starts, no reseeding between rounds) and best-of-7-series-aware end to end (prediction + live record), real-vs-projected reconciled as postseason games complete -- same 3-state design (`projected`/`scheduled`/`final`) as every other bracket in this project. Seeds come from the real play-in and first-round games once they are set. `cup_bracket` is reconciled the same way, seeded from the real quarterfinals once they are set. `cup`/`cup_bracket` are both `null` outside a season with NBA Cup groups configured.
 
 ### `GET /nba/live-scores`
 
@@ -424,22 +424,19 @@ Recomputed **daily** (not weekly, like every other sport) -- NCAA MBB's much hig
     { "conference": "ACC", "bracket": { "rounds": [ "..." ], "champion": null } }
   ],
   "march_madness_bracket": {
-    "rounds": [
-      { "round": "First Four", "matchups": [ "..." ] },
-      { "round": "Round of 64", "matchups": [ "..." ] },
-      { "round": "Round of 32", "matchups": [ "..." ] },
-      { "round": "Sweet 16", "matchups": [ "..." ] },
-      { "round": "Elite Eight", "matchups": [ "..." ] },
-      { "round": "Final Four", "matchups": [ "..." ] },
-      { "round": "Championship", "matchups": [ "..." ] }
-    ],
-    "champion": null
+    "first_four": [ "..." ],
+    "regions": { "East": { "rounds": [ "..." ], "champion": null } },
+    "final_four": [ "..." ],
+    "championship": { },
+    "champion": null,
+    "region_order": ["East", "Midwest", "South", "West"],
+    "real_field": false
   },
   "generated_at": "2026-08-22T00:00:00Z"
 }
 ```
 
-`conference_brackets` has one entry per conference with at least 2 tracked members, seeded by conference-only record + point differential (no real head-to-head/RPI tiebreakers, same honest simplification NCAAFB's own conference-champion picking accepts). Each conference bracket's champion becomes that conference's automatic March Madness bid -- the one place the two brackets connect, so an auto-bid updates from "the model's pick" to "the real winner" the moment that conference's tournament finishes. `march_madness_bracket` is the 68-team field (one auto-bid per conference, at-large teams filled by the national-ranking model) flattened into one bracket -- First Four winners splice into their Round-of-64 slots (the same skip-connector UI pattern as NBA's Play-In), then 4 S-curve-seeded 16-team regions feed a neutral-site Final Four and Championship. Both bracket types are real-vs-projected reconciled the same 3-state way as every other bracket in this project. `standings`/`conference_brackets`/`march_madness_bracket` all omit their probability/bracket data (rather than erroring) on a day the conference-membership cache hasn't been refreshed yet or no `national-ranking` model is promoted -- see `NCAAMBB_FEATURE_ENGINEERING.md`'s "Conference membership" section. `current_rank` is the real AP Top 25 poll rank (from the most recently ingest-cached weekly poll); `model_rank` is the national-ranking model's own opinion of today's ranking, shown alongside it for comparison, not a substitute for it -- both are `null`/absent for an unranked team, and `model_rank` is additionally `null`/absent with no promoted model.
+`conference_brackets` has one entry per conference with at least 2 tracked members, seeded by conference-only record + point differential (no real head-to-head/RPI tiebreakers, same honest simplification NCAAFB's own conference-champion picking accepts). Each conference bracket's champion becomes that conference's automatic March Madness bid -- the one place the two brackets connect, so an auto-bid updates from "the model's pick" to "the real winner" the moment that conference's tournament finishes. `march_madness_bracket` is the announced 68-team field once it is on the schedule (`real_field`), before that a projected one (one auto-bid per conference, at-large teams filled by the national-ranking model) -- First Four winners splice into their Round-of-64 slots (the same skip-connector UI pattern as NBA's Play-In), then 4 16-team regions feed a neutral-site Final Four (`region_order[0]` meets `[1]`, `[2]` meets `[3]`) and Championship. Conference tournaments follow their real schedule once it is out. Both bracket types are real-vs-projected reconciled the same 3-state way as every other bracket in this project. `standings`/`conference_brackets`/`march_madness_bracket` all omit their probability/bracket data (rather than erroring) on a day the conference-membership cache hasn't been refreshed yet or no `national-ranking` model is promoted -- see `NCAAMBB_FEATURE_ENGINEERING.md`'s "Conference membership" section. `current_rank` is the real AP Top 25 poll rank (from the most recently ingest-cached weekly poll); `model_rank` is the national-ranking model's own opinion of today's ranking, shown alongside it for comparison, not a substitute for it -- both are `null`/absent for an unranked team, and `model_rank` is additionally `null`/absent with no promoted model.
 
 ### `GET /ncaambb/live-scores`
 

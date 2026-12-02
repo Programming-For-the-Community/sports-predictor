@@ -53,6 +53,23 @@ def logged_home_probability(event_prediction: ModuleType, storage, s3, predictio
     return lookup
 
 
+def apply_bracket_odds(standings: list[dict], bracket: dict | None, columns: dict[str, str], berth_key: str | None = None) -> None:
+    """Replaces each row's probabilities with the bracket's own, which know
+    the real results so far: `columns` maps a round_odds column to the row's
+    key, `berth_key` is 1 for a team in the bracket. Only for a bracket whose
+    real field is set."""
+    odds = (bracket or {}).get("round_odds")
+    if not odds:
+        return
+    by_team = {row["team_id"]: dict(zip(odds["columns"], row["values"])) for rows in odds["groups"].values() for row in rows}
+    for row in standings:
+        values = by_team.get(row["team_id"])
+        for column, key in columns.items():
+            row[key] = (values or {}).get(column, 0.0)
+        if berth_key is not None:
+            row[berth_key] = float(values is not None)
+
+
 # How long after the last real postseason game the daily rebuild keeps
 # running, so the morning after a final still records it.
 POSTSEASON_TRAILING_DAYS = 2

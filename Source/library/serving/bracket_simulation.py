@@ -103,6 +103,33 @@ def series_win_chance(host_game_one_chance: float, home_edge: float, wins_needed
     )
 
 
+def standard_seed_line(size: int) -> list[int]:
+    """Seeds 1..size (a power of two) in bracket order: neighbours meet in
+    the first round, and 1 and 2 can't meet before the final."""
+    seeds = [1]
+    while len(seeds) < size:
+        total = 2 * len(seeds) + 1
+        seeds = [seed for s in seeds for seed in (s, total - s)]
+    return seeds
+
+
+def seeded_rounds(play_round, seeds: list[str], round_names: list[str], home_advantages: list[float]):
+    """A fixed bracket of `seeds` (best first), the top seeds with byes where
+    the field is short of a power of two. Byes get no row. Returns (rounds,
+    champion). One home advantage per round, the better seed hosting."""
+    size = 2 ** len(round_names)
+    alive = [(seeds[s - 1], s) if s <= len(seeds) else None for s in standard_seed_line(size)]
+    rounds = []
+    for name, home_advantage in zip(round_names, home_advantages):
+        slots = [tuple(alive[i:i + 2]) for i in range(0, len(alive), 2)]
+        games = [sorted(slot, key=lambda side: side[1]) for slot in slots if None not in slot]
+        payload, advancing = play_round(name, [(a[0], b[0], a[1], b[1]) for a, b in games], home_advantage)
+        winners = iter(advancing)
+        alive = [next(winners) if None not in slot else slot[0] or slot[1] for slot in slots]
+        rounds.append(payload)
+    return rounds, alive[0][0]
+
+
 def elo_rules(ratings: dict[str, float], wins_needed: Callable[[str], int] = lambda round_name: 1):
     """Elo odds with team_a -- the better seed, as every topology lists it --
     hosting, the same in every game of a series."""

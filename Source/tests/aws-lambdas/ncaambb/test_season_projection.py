@@ -92,7 +92,7 @@ class TestGameClassification:
     def test_march_madness_game_matches_the_real_headline_prefix(self):
         event = _completed_event("E1", 2026, "12", "24", 70, 60, conference_competition=False)
         event["season_type"] = 3
-        event["tournament_note"] = "Men's Basketball Championship - South Region - First Four"
+        event["tournament_note"] = "NCAA Men's Basketball Championship - South Region - First Four"
         assert season_projection._is_march_madness_game(event) is True
 
     def test_nit_shares_the_signature_but_is_not_march_madness(self):
@@ -418,6 +418,32 @@ class TestConferenceBracketPayloads:
 
         assert {p["conference"] for p in payloads} == {"ACC", "Big Ten"}
 
+    def test_the_real_tournament_schedule_sets_the_bracket(self):
+        team_conference = {"1": "SEC", "2": "SEC", "3": "SEC", "9": "ACC", "7": "ACC"}
+
+        def game(key, home, away, round_name, date, **kwargs):
+            note = f"SEC Tournament - {round_name}"
+            return {**_scheduled_event(key, 2026, date, home, away, tournament_note=note), **kwargs}
+
+        events = [
+            {**_completed_event("S", 2026, "1", "3", 60, 70, tournament_note="SEC Tournament - Semifinal"), "kickoff_time": "2026-03-13"},
+            game("F", "-1", "-2", "Final", "2026-03-15", kickoff_time="2026-03-15"),
+        ]
+        storage = MagicMock()
+        storage.get_all_events.side_effect = lambda sport, status: [e for e in events if e["status"] == status]
+
+        with patch.object(season_projection.bracket_projection, "logged_home_probability", return_value=lambda event: None), \
+             patch.object(season_projection, "enrich_bracket_team_names", side_effect=lambda storage, sport, bracket: bracket):
+            payloads = season_projection._conference_bracket_payloads(
+                storage, MagicMock(), MagicMock(), self._season_inputs(team_conference), 2026,
+            )
+
+        brackets = {p["conference"]: p["bracket"] for p in payloads}
+        assert (brackets["SEC"]["real_field"], brackets["ACC"]["real_field"]) == (True, False)
+        semifinal, final = brackets["SEC"]["rounds"]
+        assert semifinal["matchups"][0]["actual_winner"] == "3"
+        assert {final["matchups"][0]["team_a"], final["matchups"][0]["team_b"]} == {"2", "3"}
+
     def test_a_conference_with_only_one_tracked_member_is_skipped(self):
         team_conference = {"12": "ACC", "9": "Big Ten", "7": "Big Ten"}
         storage = MagicMock()
@@ -471,7 +497,37 @@ class TestMarchMadnessBracketPayload:
         return {
             "current_ratings": ratings, "wins": {}, "losses": {},
             "avg_points_scored": {}, "avg_points_allowed": {}, "win_streak": {}, "strength_of_schedule": {},
+            "team_conference": dict.fromkeys(teams, "ACC"),
         }
+
+    def test_the_real_field_replaces_the_projected_one(self):
+        teams = [f"{region}{seed}" for region in season_simulation.REGION_NAMES for seed in range(1, 17)] + ["East16b"]
+        note = "NCAA Men's Basketball Championship - %s Region - %s"
+
+        def game(key, home, away, seeds, note, **kwargs):
+            event = _completed_event(key, 2026, home, away, 70, 60, conference_competition=False, tournament_note=note)
+            return {**event, "season_type": 3, "home_seed": seeds[0], "away_seed": seeds[1], **kwargs}
+
+        events = [
+            game(f"{region}{seed}", f"{region}{seed}", f"{region}{17 - seed}", (seed, 17 - seed), note % (region, "1st Round"))
+            for region in season_simulation.REGION_NAMES for seed in range(1, 9)
+        ] + [game("FF", "East16b", "East16", (16, 16), note % ("East", "First Four"))]
+        events = [e for e in events if e["event_key"] != "East1"]
+        events.append(game("East1", "East1", "East16b", (1, 16), note % ("East", "1st Round"), status="scheduled"))
+        storage = MagicMock()
+        storage.get_all_events.side_effect = lambda sport, status: [e for e in events if e["status"] == status]
+
+        with patch.object(season_projection, "_current_model_scores", return_value={}), \
+             patch.object(season_projection.bracket_projection, "logged_home_probability", return_value=lambda event: None):
+            bracket = season_projection._march_madness_bracket_payload(
+                storage, MagicMock(), MagicMock(), self._season_inputs(teams), 2026, MagicMock(), _model_card(1), teams, {},
+            )
+
+        assert bracket["real_field"] is True
+        assert [m["actual_winner"] for m in bracket["first_four"]] == ["East16b"]
+        first_round = bracket["regions"]["East"]["rounds"][0]["matchups"]
+        assert (first_round[0]["team_a"], first_round[0]["team_b"], first_round[0]["status"]) == ("East1", "East16b", "scheduled")
+        assert all(m["status"] == "final" for m in bracket["regions"]["West"]["rounds"][0]["matchups"])
 
     def test_regions_are_kept_separate_not_flattened_into_one_round_list(self):
         teams = self._teams(80)

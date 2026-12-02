@@ -149,3 +149,24 @@ class TestLiveFeatureHelpers:
         assert row == {"row": 1}
         storage.get_team_events.assert_not_called()
         assert build.call_args.args[4] == "2025-10-05"
+
+
+class TestRealSeeds:
+    SEEDS = [f"s{n}" for n in range(1, 8)]
+
+    def _events(self, *games):
+        return [
+            {"kickoff_time": f"2027-01-{10 + i}", "participants": [{"entity_id": h, "role": "home"}, {"entity_id": a, "role": "away"}]}
+            for i, (h, a) in enumerate(games)
+        ]
+
+    def test_wild_card_games_give_the_seeds(self):
+        wins = {"s1": 11, "s3": 14, "s2": 12, "s4": 10}
+        events = self._events(("s2", "s6"), ("s1", "s7"), ("s4", "s5"), ("s3", "s4"))
+
+        seeds = season_projection._real_seeds(self.SEEDS, events, set(self.SEEDS), wins)
+
+        assert seeds == ["s3", "s2", "s1", "s4", "s5", "s7", "s6"]
+
+    def test_the_projection_stands_until_all_three_are_set(self):
+        assert season_projection._real_seeds(self.SEEDS, self._events(("s2", "s7")), set(self.SEEDS), {}) == self.SEEDS

@@ -32,6 +32,7 @@ sport's bracket (library.serving.bracket_simulation).
 """
 import logging
 import re
+from collections import Counter
 from datetime import date, datetime, timezone
 
 import event_prediction
@@ -40,6 +41,7 @@ from library.features.elo import sport_elo_ratings
 from library.http.ncaambb_core import ap_poll_to_rank_by_team
 from library.serving import bracket_projection
 from library.serving.bracket_simulation import BracketSimulation, RealPostseason, elo_rules
+from library.serving.ncaambb_tournaments import FIRST_FOUR, conference_tree, march_madness_field, march_madness_round
 from library.serving import model_loader, season_projection_common
 from library.serving.common import enrich_bracket_team_names, enrich_team_standings
 from library.serving.ncaambb_reads import _home_and_away
@@ -74,16 +76,13 @@ def _is_conference_tournament_game(event: dict) -> bool:
 
 
 def _is_march_madness_game(event: dict) -> bool:
-    """season_type 3 + conference_competition false + a tournament_note
-    headline starting with the NCAA tournament's own fixed headline
-    prefix -- the NIT (and, unchecked, other secondary postseason
-    tournaments) shares the exact same type/flag signature, so the notes
-    headline itself is the only reliable signal. Confirmed live,
-    2026-08-20 -- see project-ncaambb-onboarding memory."""
+    """season_type 3 + conference_competition false + the NCAA tournament's
+    own headline -- the NIT and other secondary tournaments share the same
+    type and flag, so the headline is the only reliable signal."""
     return (
         event.get("season_type") == 3
         and not event.get("conference_competition")
-        and (event.get("tournament_note") or "").startswith("Men's Basketball Championship - ")
+        and march_madness_round(event) is not None
     )
 
 
@@ -192,7 +191,7 @@ def _completed_game_records(completed: list[dict]) -> tuple[dict, dict, dict, di
         home_id, away_id = home_away
         completed_by_team.setdefault(home_id, []).append(event)
         completed_by_team.setdefault(away_id, []).append(event)
-        is_conference = bool(event.get("conference_competition"))
+        is_conference = bool(event.get("conference_competition")) and not _is_conference_tournament_game(event)
 
         for entity_id, opponent_id in (home_away, home_away[::-1]):
             _record_game_result(
@@ -357,8 +356,13 @@ MARCH_MADNESS_COLUMNS = [
 ]
 
 
-def _real_postseason(storage: FeatureStorage, s3, predictions_table, current_season: int | None, is_game) -> RealPostseason:
-    events = bracket_projection.real_postseason_events(storage, SPORT, current_season, is_game)
+# Which regions meet in the Final Four, by season, from the bracket the
+# committee announces on Selection Sunday -- nothing in the schedule says so
+# until a Final Four game has its teams. One pair is enough.
+FINAL_FOUR_PAIRS: dict[int, list[tuple[str, str]]] = {}
+
+
+def _real_postseason(events: list[dict], storage: FeatureStorage, s3, predictions_table) -> RealPostseason:
     return RealPostseason(events, bracket_projection.logged_home_probability(event_prediction, storage, s3, predictions_table, logger))
 
 
@@ -386,17 +390,34 @@ def _single_elim_rounds(play_round, seeded_teams: list[str], round_names: list[s
     return rounds, advancing[0][0]
 
 
+def _conference_events(events: list[dict], conference: str, team_conference: dict[str, str]) -> list[dict]:
+    """One conference's tournament games: its tournament is the one its
+    members play in, games without known teams included."""
+    names = Counter(
+        event["tournament_note"].split(" - ")[0]
+        for event in events for team in _home_and_away(event) or () if team_conference.get(team) == conference
+    )
+    if not names:
+        return []
+    tournament = names.most_common(1)[0][0]
+    return [event for event in events if event["tournament_note"].split(" - ")[0] == tournament]
+
+
 def _conference_bracket_payloads(
     storage: FeatureStorage, s3, predictions_table, season_inputs: dict, current_season: int | None,
 ) -> list[dict]:
     """One simulated bracket per conference with at least 2 tracked
     members -- {"conference": name, "bracket": {"rounds": [...],
-    "champion": team_id, "round_odds": ...}}. Seeding is conference-only
+    "champion": team_id, "round_odds": ...}}. The tournament's real shape
+    and meetings once its schedule is out (conference_tree), else the
+    standard seed line over every member. Seeding is conference-only
     record (wins then point differential, see season_simulation.
     _conference_seed_order's own docstring for the simplification this
     accepts)."""
     conferences = season_simulation._group_by_conference(season_inputs["team_conference"])
-    real = _real_postseason(storage, s3, predictions_table, current_season, _is_conference_tournament_game)
+    events = bracket_projection.real_postseason_events(storage, SPORT, current_season, _is_conference_tournament_game)
+    real = _real_postseason(events, storage, s3, predictions_table)
+    team_conference = season_inputs["team_conference"]
     rules = elo_rules(season_inputs["current_ratings"])
 
     payloads = []
@@ -406,10 +427,15 @@ def _conference_bracket_payloads(
         seed_order = season_simulation._conference_seed_order(
             members, season_inputs["conference_wins"], season_inputs["point_differential"],
         )
-        round_names = season_simulation._round_names(season_simulation._next_power_of_two(len(seed_order)))
+        tree = conference_tree(_conference_events(events, conference, team_conference), seed_order)
+        round_names = tree.round_names if tree else season_simulation._round_names(season_simulation._next_power_of_two(len(seed_order)))
+        seeds = {team: rank + 1 for rank, team in enumerate(seed_order)}
 
-        def topology(play_round, seed_order=seed_order, round_names=round_names) -> dict:
-            rounds, champion = _single_elim_rounds(play_round, seed_order, round_names, season_simulation.DEFAULT_HOME_ADVANTAGE)
+        def topology(play_round, seed_order=seed_order, round_names=round_names, tree=tree, seeds=seeds) -> dict:
+            if tree is not None:
+                rounds, champion = tree.play(play_round, seeds, season_simulation.DEFAULT_HOME_ADVANTAGE)
+            else:
+                rounds, champion = _single_elim_rounds(play_round, seed_order, round_names, season_simulation.DEFAULT_HOME_ADVANTAGE)
             return {"rounds": rounds, "champion": champion}
 
         columns = [(name, name) for name in round_names[1:]] + [("Title", None)]
@@ -418,6 +444,7 @@ def _conference_bracket_payloads(
         except Exception:
             logger.exception("Failed building conference bracket for %s -- skipping this run", conference)
             continue
+        bracket["real_field"] = tree is not None
         payloads.append({"conference": conference, "bracket": enrich_bracket_team_names(storage, SPORT, bracket)})
     return payloads
 
@@ -426,41 +453,30 @@ def _march_madness_bracket_payload(
     storage: FeatureStorage, s3, predictions_table, season_inputs: dict, current_season: int | None,
     estimator, model_card: dict, teams: list[str], conference_champions: dict[str, str],
 ) -> dict | None:
-    """The March Madness bracket as one simulated run -- First Four seeded
-    and resolved deterministically (no real First-Four results feed back in
-    yet), then the 4 regions, the Final Four and the Championship. Each
+    """The March Madness bracket as one simulated run: the real field once
+    it's announced (_real_march_madness_topology), else a projected one --
+    First Four seeded and resolved deterministically, then the 4 regions,
+    the Final Four and the Championship. Each
     region's own round list is kept separate -- {"first_four", "regions":
     {name: {"rounds", "champion"}}, "final_four", "championship",
-    "champion", "round_odds"} -- so the frontend can draw the traditional
+    "champion", "round_odds", "region_order", "real_field"} -- so the frontend can draw the traditional
     4-region layout. None if fewer than 2 conferences produced a champion
     (nothing to seed a field from)."""
-    if len(conference_champions) < 2:
+    events = bracket_projection.real_postseason_events(storage, SPORT, current_season, _is_march_madness_game)
+    real_field = march_madness_field(
+        events, season_simulation.REGION_NAMES, FINAL_FOUR_PAIRS.get(current_season, []),
+        season_inputs["team_conference"].__contains__,
+    )
+    if real_field is None and len(conference_champions) < 2:
         return None
 
     model_scores = _current_model_scores(estimator, model_card, teams, season_inputs)
-    auto_bids, at_large = season_simulation.select_march_madness_field(model_scores, conference_champions)
-    first_four = season_simulation.project_first_four(auto_bids, at_large, season_inputs["current_ratings"], model_scores)
-    regions = season_simulation._assign_regions(first_four["field"])
-    region_of = {team: region for region, region_teams in regions.items() for team in region_teams}
-
-    def topology(play_round) -> dict:
-        region_brackets = {}
-        for region_name in season_simulation.REGION_NAMES:
-            region_teams = regions[region_name]
-            size = season_simulation._next_power_of_two(len(region_teams))
-            round_names = season_simulation.MARCH_MADNESS_REGION_ROUND_NAMES[: size.bit_length() - 1]
-            rounds, champion = _single_elim_rounds(play_round, region_teams, round_names, 0.0)
-            region_brackets[region_name] = {"rounds": rounds, "champion": champion}
-        c = [region_brackets[name]["champion"] for name in season_simulation.REGION_NAMES]
-        final_four, (f1, f2) = play_round(FINAL_FOUR, [(c[0], c[1], None, None), (c[2], c[3], None, None)], 0.0)
-        championship, (champion,) = play_round(CHAMPIONSHIP, [(f1[0], f2[0], None, None)], 0.0)
-        return {
-            "first_four": first_four["matchups"],
-            "regions": region_brackets,
-            "final_four": final_four["matchups"],
-            "championship": championship["matchups"][0],
-            "champion": champion[0],
-        }
+    if real_field is not None:
+        region_of, topology = _real_march_madness_topology(real_field)
+        order = real_field.region_order
+    else:
+        region_of, topology = _projected_march_madness_topology(season_inputs, model_scores, conference_champions)
+        order = season_simulation.REGION_NAMES
 
     def tiebreak(team_a: str, team_b: str) -> str | None:
         score_a, score_b = model_scores.get(team_a), model_scores.get(team_b)
@@ -468,7 +484,7 @@ def _march_madness_bracket_payload(
             return None
         return team_a if score_a > score_b else team_b
 
-    real = _real_postseason(storage, s3, predictions_table, current_season, _is_march_madness_game)
+    real = _real_postseason(events, storage, s3, predictions_table)
     engine = BracketSimulation(real, elo_rules(season_inputs["current_ratings"]), tiebreak=tiebreak)
     try:
         bracket = engine.run(topology, MARCH_MADNESS_COLUMNS, group_of=region_of.get)
@@ -476,7 +492,62 @@ def _march_madness_bracket_payload(
         # Exactly 4 regions by construction: without all of them there's no bracket to show.
         logger.exception("Failed building the March Madness bracket -- skipping this run")
         return None
-    return enrich_bracket_team_names(storage, SPORT, bracket)
+    return {**enrich_bracket_team_names(storage, SPORT, bracket), "region_order": order, "real_field": real_field is not None}
+
+
+def _march_madness_rounds(play_round, regions: dict[str, list[str]], order: list[str], first_four: list[dict]) -> dict:
+    """The four regions (seed-ordered teams), then the Final Four --
+    order[0] against order[1], order[2] against order[3] -- and the final."""
+    region_brackets = {}
+    for region_name in order:
+        region_teams = regions[region_name]
+        size = season_simulation._next_power_of_two(len(region_teams))
+        round_names = season_simulation.MARCH_MADNESS_REGION_ROUND_NAMES[: size.bit_length() - 1]
+        rounds, champion = _single_elim_rounds(play_round, region_teams, round_names, 0.0)
+        region_brackets[region_name] = {"rounds": rounds, "champion": champion}
+    c = [region_brackets[name]["champion"] for name in order]
+    final_four, (f1, f2) = play_round(FINAL_FOUR, [(c[0], c[1], None, None), (c[2], c[3], None, None)], 0.0)
+    championship, (champion,) = play_round(CHAMPIONSHIP, [(f1[0], f2[0], None, None)], 0.0)
+    return {
+        "first_four": first_four,
+        "regions": region_brackets,
+        "final_four": final_four["matchups"],
+        "championship": championship["matchups"][0],
+        "champion": champion[0],
+    }
+
+
+def _real_march_madness_topology(real_field):
+    """({team: region}, topology) for the announced field, the First Four
+    played like any other round."""
+    region_of = {team: name for name, seeds in real_field.regions.items() for pair in seeds.values() for team in pair}
+
+    def topology(play_round) -> dict:
+        regions: dict[str, list[str]] = {}
+        play_ins = [
+            (name, seed, pair) for name in real_field.region_order
+            for seed, pair in sorted(real_field.regions[name].items()) if len(pair) == 2
+        ]
+        first_four, advancing = play_round(FIRST_FOUR, [(*pair, seed, seed) for _, seed, pair in play_ins], 0.0)
+        winners = {(name, seed): winner for (name, seed, _), (winner, _) in zip(play_ins, advancing)}
+        for name, seeds in real_field.regions.items():
+            regions[name] = [winners.get((name, seed), seeds[seed][0]) for seed in sorted(seeds)]
+        return _march_madness_rounds(play_round, regions, real_field.region_order, first_four["matchups"])
+
+    return region_of, topology
+
+
+def _projected_march_madness_topology(season_inputs: dict, model_scores: dict[str, float], conference_champions: dict[str, str]):
+    """({team: region}, topology) for a field picked by the ranking model."""
+    auto_bids, at_large = season_simulation.select_march_madness_field(model_scores, conference_champions)
+    first_four = season_simulation.project_first_four(auto_bids, at_large, season_inputs["current_ratings"], model_scores)
+    regions = season_simulation._assign_regions(first_four["field"])
+    region_of = {team: region for region, region_teams in regions.items() for team in region_teams}
+
+    def topology(play_round) -> dict:
+        return _march_madness_rounds(play_round, regions, season_simulation.REGION_NAMES, first_four["matchups"])
+
+    return region_of, topology
 
 
 def _compute_projections_and_brackets(
@@ -528,6 +599,24 @@ def _compute_projections_and_brackets(
     return simulation, model_rankings, conference_brackets, march_madness_bracket
 
 
+def _apply_real_bracket_odds(standings: list[dict], conference_brackets: list[dict], march_madness_bracket: dict | None) -> None:
+    """Standings probabilities from the brackets whose real field is set."""
+    for payload in conference_brackets:
+        if payload["bracket"].get("real_field"):
+            members = [row for row in standings if row["conference"] == payload["conference"]]
+            bracket_projection.apply_bracket_odds(members, payload["bracket"], {"Title": "conference_tournament_champion_probability"})
+    if march_madness_bracket and march_madness_bracket.get("real_field"):
+        bracket_projection.apply_bracket_odds(
+            standings, march_madness_bracket,
+            {
+                "Sweet 16": "sweet_16_probability", "Elite Eight": "elite_eight_probability",
+                "Final Four": "final_four_probability", "Final": "championship_game_probability",
+                "Title": "national_champion_probability",
+            },
+            "ncaa_tournament_probability",
+        )
+
+
 def build_season_projection(storage: FeatureStorage, s3, predictions_table, raw_bucket) -> dict:
     season_inputs = _season_standings_inputs(storage, raw_bucket)
     teams = list(season_inputs["team_conference"])
@@ -567,6 +656,7 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table, raw_
         reverse=True,
     )
     standings = enrich_team_standings(storage, SPORT, standings)
+    _apply_real_bracket_odds(standings, conference_brackets, march_madness_bracket)
 
     return {
         "sport": SPORT,

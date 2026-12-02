@@ -96,12 +96,12 @@ class TestBatchScoreTeams:
         teams = [f"t{i}" for i in range(season_simulation.CFP_FIELD_SIZE)]
         season_inputs = {
             "team_conference": {team: "SEC" for team in teams}, "wins": {}, "losses": {}, "ties": {},
-            "point_differential": {}, "remaining_games": [], "current_ratings": {}, "real_current_rank": {},
+            "point_differential": {}, "remaining_games": [], "current_ratings": {}, "real_current_rank": {}, "title_games": {},
             "current_season": 2025,
         }
         scored = {}
 
-        def _simulate(wins, losses, point_differential, remaining_games, ratings, team_conference, score_teams):
+        def _simulate(wins, losses, point_differential, remaining_games, ratings, team_conference, score_teams, **_kwargs):
             scored.update(score_teams(wins, losses, ratings))
             return {}
 

@@ -182,7 +182,19 @@ def game_to_event_item(game: dict, sport: str) -> dict:
         "conference_game": game.get("conferenceGame"),
         "is_playoff_game": game.get("playoff") is not None,
         "neutral_site": game.get("neutralSite"),
+        # A conference's title game: a regular-season meeting of two of its
+        # members with a "<conference> Championship" note. CFBD doesn't count
+        # it as a conference game.
+        "conference_title_game": (
+            game.get("seasonType") == "regular" and (game.get("notes") or "").endswith("Championship")
+            and game.get("homeConference") is not None and game.get("homeConference") == game.get("awayConference")
+        ),
     }
+
+    playoff = game.get("playoff") or {}
+    for field, key in (("home_seed", "homeSeed"), ("away_seed", "awaySeed"), ("playoff_round", "round")):
+        if playoff.get(key) is not None:
+            item[field] = playoff[key]
 
     if home_coach := game.get("home_coach"):
         item["home_coach_name"] = home_coach.get("coach_name")

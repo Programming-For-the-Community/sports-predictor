@@ -292,10 +292,14 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
         logger.exception("Failed to build season bracket")
         bracket = None
 
+    standings = _standings(storage, season_inputs, simulation)
+    if not season_inputs["remaining_games"]:
+        bracket_projection.apply_bracket_odds(standings, bracket, {"Title": "championship_probability"}, "playoff_probability")
+
     return {
         "sport": SPORT,
         "season": season_inputs["current_season"],
-        "standings": _standings(storage, season_inputs, simulation),
+        "standings": standings,
         "leaderboards": leaderboards,
         "bracket": bracket,
         "generated_at": datetime.now(timezone.utc).isoformat(),

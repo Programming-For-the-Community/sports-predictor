@@ -32,7 +32,7 @@ def _s3_record(bucket: str, key: str) -> dict:
 
 class TestDispatch:
     def test_routes_games_key_to_games_processor(self):
-        payload = [{"id": "1"}, {"id": "2"}, {"id": "3"}]
+        payload = [{"id": n, "homeId": 1, "awayId": 2} for n in "123"] + [{"id": "4", "homeId": 1, "awayId": None}]
         mock_s3 = MagicMock()
         mock_s3.get_object.return_value = _s3_response(payload)
         mock_storage = MagicMock()

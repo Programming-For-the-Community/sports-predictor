@@ -9,35 +9,68 @@ expected_score). CFP field selection needs a rank-like score per team,
 which Elo alone can't provide -- callers pass a `score_teams` callable
 backed by the real trained national-ranking model.
 
-Conference champion: best (wins, point_differential) record among a
-conference's tracked members. No real championship-game simulation, no
+Conference champion: the title game's winner once it's played; before
+that, the best (wins, point_differential) record among its two teams when
+they're set, else among the conference's tracked members. No
 head-to-head/common-opponent tiebreakers. point_differential is today's
 real value, not simulated forward.
 
-CFP bracket: 12 teams. The 4 highest-ranked conference champions get a
-bye and seeds 1-4; the 5th-ranked champion joins the 7 at-large teams for
-seeds 5-12. Round of 12 is campus-site (home_advantage applies, higher
-seed hosts); quarterfinals on are neutral-site, fixed (non-reseeded)
-bracket: 1 vs (8/9 winner), 2 vs (5/12 winner), 3 vs (6/11 winner), 4 vs
-(7/10 winner).
+CFP bracket: see CFP_FORMATS. Seeded straight from the ranking, the top
+seeds with byes, campus sites in the early rounds (better seed hosts),
+then neutral sites; fixed, not reseeded (library.serving.
+bracket_simulation.seeded_rounds).
 
 Bowl eligibility: 6+ wins. Doesn't implement the FCS-win or waiver
 nuances.
 """
 import random
+from dataclasses import dataclass
 from typing import Callable
 
 from library.features.common import DEFAULT_STARTING_RATING, expected_score
 from library.features.elo import params_for
+from library.serving.bracket_simulation import seeded_rounds
 
 DEFAULT_HOME_ADVANTAGE = params_for("ncaafb").home_advantage
 DEFAULT_K_FACTOR = params_for("ncaafb").k_factor
 
 DEFAULT_SIMULATIONS = 1000
 BOWL_ELIGIBILITY_WINS = 6
-CFP_FIELD_SIZE = 12
-CFP_AUTO_BIDS = 5
-CFP_BYES = 4
+POWER_CONFERENCES = ("ACC", "Big Ten", "Big 12", "SEC")
+INDEPENDENTS = "FBS Independents"
+NOTRE_DAME = "87"
+
+
+@dataclass(frozen=True)
+class CfpFormat:
+    """One season's playoff: `size` teams, the power-conference champions and
+    the best team from any other conference guaranteed a place, plus Notre
+    Dame when ranked in the top `notre_dame_top` (None: no guarantee)."""
+
+    size: int
+    round_names: tuple[str, ...]
+    campus_rounds: int
+    notre_dame_top: int | None = None
+
+    @property
+    def byes(self) -> int:
+        return 2 ** len(self.round_names) - self.size
+
+    def home_advantages(self, home_advantage: float) -> list[float]:
+        return [home_advantage if i < self.campus_rounds else 0.0 for i in range(len(self.round_names))]
+
+
+_LATE_ROUNDS = ("Quarterfinals", "Semifinals", "National Championship")
+TWELVE_TEAMS = CfpFormat(12, ("First Round", *_LATE_ROUNDS), campus_rounds=1, notre_dame_top=12)
+TWENTY_FOUR_TEAMS = CfpFormat(24, ("First Round", "Second Round", *_LATE_ROUNDS), campus_rounds=2)
+# {first season: format}; a format lasts until the next entry.
+CFP_FORMATS = {2024: TWELVE_TEAMS, 2027: TWENTY_FOUR_TEAMS}
+CFP_FIELD_SIZE = TWELVE_TEAMS.size
+
+
+def cfp_format(season: int | None) -> CfpFormat:
+    started = [first for first in CFP_FORMATS if season is not None and first <= season]
+    return CFP_FORMATS[max(started, default=min(CFP_FORMATS))]
 
 
 def _group_by_conference(team_conference: dict[str, str]) -> dict[str, list[str]]:
@@ -48,129 +81,51 @@ def _group_by_conference(team_conference: dict[str, str]) -> dict[str, list[str]
     return result
 
 
-def _conference_champion(members: list[str], wins: dict[str, int], point_differential: dict[str, int]) -> str:
+def _conference_champion(
+    members: list[str], wins: dict[str, int], point_differential: dict[str, int], title_game: tuple[str, ...] = (),
+) -> str:
+    """`title_game` is its winner alone once played, its two teams before."""
     def sort_key(team_id: str) -> tuple[int, int]:
         return (wins.get(team_id, 0), point_differential.get(team_id, 0))
 
-    return max(members, key=sort_key)
+    return max(title_game or members, key=sort_key)
 
 
-def _select_cfp_field(model_scores: dict[str, float], champions: dict[str, str]) -> list[str]:
-    """12 seeds in order (seed 1 first). Lower model_scores is better; a team missing from
-    model_scores sorts last."""
-    ranked_champs = sorted(set(champions.values()), key=lambda t: model_scores.get(t, float("inf")))
-    auto_bids = ranked_champs[: min(CFP_AUTO_BIDS, len(ranked_champs))]
+def _select_cfp_field(
+    model_scores: dict[str, float], champions: dict[str, str], team_conference: dict[str, str], fmt: CfpFormat = TWELVE_TEAMS,
+) -> list[str]:
+    """The field's seeds in order (seed 1 first), straight by ranking: the
+    best `fmt.size` teams, a guaranteed team outside them taking the lowest
+    places. Lower model_scores is better; a missing team sorts last."""
+    def score(team_id: str) -> float:
+        return model_scores.get(team_id, float("inf"))
 
-    pool = sorted((t for t in model_scores if t not in auto_bids), key=lambda t: model_scores[t])
-    at_large = pool[: max(0, CFP_FIELD_SIZE - len(auto_bids))]
-    field = auto_bids + at_large
-
-    bye_seeds = sorted(auto_bids, key=lambda t: model_scores.get(t, float("inf")))[: min(CFP_BYES, len(auto_bids))]
-    rest = sorted((t for t in field if t not in bye_seeds), key=lambda t: model_scores.get(t, float("inf")))
-    return bye_seeds + rest
-
-
-def _play(team_a: str, team_b: str, ratings: dict[str, float], home_advantage: float, rng: random.Random, neutral: bool = False) -> str:
-    rating_a = ratings.get(team_a, DEFAULT_STARTING_RATING)
-    rating_b = ratings.get(team_b, DEFAULT_STARTING_RATING)
-    advantage = 0.0 if neutral else home_advantage
-    probability_a = expected_score(rating_a, rating_b, advantage)
-    return team_a if rng.random() < probability_a else team_b
+    ranked = sorted(set(model_scores) | set(champions.values()), key=score)
+    guaranteed = [champions[c] for c in POWER_CONFERENCES if c in champions]
+    others = [t for t in ranked if team_conference.get(t) not in (*POWER_CONFERENCES, INDEPENDENTS, None)]
+    guaranteed += others[:1]
+    if fmt.notre_dame_top is not None and NOTRE_DAME in ranked[: fmt.notre_dame_top]:
+        guaranteed.append(NOTRE_DAME)
+    at_large = [t for t in ranked if t not in guaranteed][: fmt.size - len(set(guaranteed))]
+    return sorted({*guaranteed, *at_large}, key=score)
 
 
-def _simulate_cfp_bracket(seeds: list[str], ratings: dict[str, float], home_advantage: float, rng: random.Random) -> str:
-    """Returns the national champion for one simulated 12-team CFP."""
-    one, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve = seeds
-
-    r1_5v12 = _play(five, twelve, ratings, home_advantage, rng)
-    r1_6v11 = _play(six, eleven, ratings, home_advantage, rng)
-    r1_7v10 = _play(seven, ten, ratings, home_advantage, rng)
-    r1_8v9 = _play(eight, nine, ratings, home_advantage, rng)
-
-    qf1 = _play(one, r1_8v9, ratings, home_advantage, rng, neutral=True)
-    qf2 = _play(two, r1_5v12, ratings, home_advantage, rng, neutral=True)
-    qf3 = _play(three, r1_6v11, ratings, home_advantage, rng, neutral=True)
-    qf4 = _play(four, r1_7v10, ratings, home_advantage, rng, neutral=True)
-
-    sf1 = _play(qf1, qf4, ratings, home_advantage, rng, neutral=True)
-    sf2 = _play(qf2, qf3, ratings, home_advantage, rng, neutral=True)
-
-    return _play(sf1, sf2, ratings, home_advantage, rng, neutral=True)
-
-
-def project_matchup(
-    team_a: str, team_b: str, seed_a: int | None, seed_b: int | None,
-    ratings: dict[str, float], home_advantage: float,
-) -> dict:
-    """Deterministic single-matchup resolution -- no RNG, picks whichever
-    side has >= 50% win probability. When both seeds are known, the
-    better (numerically lower) seed always hosts (Round of 12's own
-    campus-site convention); if either is None, or home_advantage is
-    passed as 0.0 (every round from the Quarterfinals on is neutral-site,
-    see project_cfp_bracket), team_a/team_b keep their given order and
-    home_advantage itself decides the framing.
-
-    Returns {"team_a", "team_b", "seed_a", "seed_b", "predicted_winner",
-    "win_probability"} -- win_probability is always the WINNER's own
-    probability, not "team_a's".
-    """
-    if seed_a is not None and seed_b is not None and seed_b < seed_a:
-        team_a, team_b, seed_a, seed_b = team_b, team_a, seed_b, seed_a
+def _play(team_a: str, team_b: str, ratings: dict[str, float], home_advantage: float, rng: random.Random) -> str:
     rating_a = ratings.get(team_a, DEFAULT_STARTING_RATING)
     rating_b = ratings.get(team_b, DEFAULT_STARTING_RATING)
     probability_a = expected_score(rating_a, rating_b, home_advantage)
-    winner = team_a if probability_a >= 0.5 else team_b
-    return {
-        "team_a": team_a,
-        "team_b": team_b,
-        "seed_a": seed_a,
-        "seed_b": seed_b,
-        "predicted_winner": winner,
-        "win_probability": probability_a if winner == team_a else 1 - probability_a,
-    }
+    return team_a if rng.random() < probability_a else team_b
 
 
-def project_cfp_bracket(seeds: list[str], ratings: dict[str, float], home_advantage: float = DEFAULT_HOME_ADVANTAGE) -> dict:
-    """Deterministic 12-team CFP bracket: seeds 1-4 get a bye; Round of
-    12 is campus-site (5v12/6v11/7v10/8v9); later rounds are neutral-site
-    and fixed (no reseeding). Picks the higher-win-probability side each
-    matchup and returns the full round-by-round path.
+def _simulate_cfp_bracket(
+    seeds: list[str], ratings: dict[str, float], home_advantage: float, rng: random.Random, fmt: CfpFormat = TWELVE_TEAMS,
+) -> str:
+    """The national champion of one simulated CFP."""
+    def play_round(_name, pairs, advantage):
+        winners = [_play(a, b, ratings, advantage, rng) for a, b, _, _ in pairs]
+        return None, [(w, seed_a if w == a else seed_b) for w, (a, _, seed_a, seed_b) in zip(winners, pairs)]
 
-    Returns {"rounds": [{"round": "Round of 12", "matchups": [...]},
-    ...], "champion": team_id}.
-    """
-    seed_number = {team_id: rank + 1 for rank, team_id in enumerate(seeds)}
-    one, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve = seeds
-
-    round_of_12_pairs = [(five, twelve), (six, eleven), (seven, ten), (eight, nine)]
-    round_of_12_matchups = [
-        project_matchup(a, b, seed_number[a], seed_number[b], ratings, home_advantage) for a, b in round_of_12_pairs
-    ]
-    r1_5v12, r1_6v11, r1_7v10, r1_8v9 = (m["predicted_winner"] for m in round_of_12_matchups)
-
-    quarterfinal_pairs = [(one, r1_8v9), (two, r1_5v12), (three, r1_6v11), (four, r1_7v10)]
-    quarterfinal_matchups = [
-        project_matchup(a, b, seed_number.get(a), seed_number.get(b), ratings, 0.0) for a, b in quarterfinal_pairs
-    ]
-    qf1, qf2, qf3, qf4 = (m["predicted_winner"] for m in quarterfinal_matchups)
-
-    semifinal_matchups = [
-        project_matchup(qf1, qf4, None, None, ratings, 0.0),
-        project_matchup(qf2, qf3, None, None, ratings, 0.0),
-    ]
-    sf1, sf2 = (m["predicted_winner"] for m in semifinal_matchups)
-
-    championship_matchup = project_matchup(sf1, sf2, None, None, ratings, 0.0)
-
-    return {
-        "rounds": [
-            {"round": "Round of 12", "matchups": round_of_12_matchups},
-            {"round": "Quarterfinals", "matchups": quarterfinal_matchups},
-            {"round": "Semifinals", "matchups": semifinal_matchups},
-            {"round": "National Championship", "matchups": [championship_matchup]},
-        ],
-        "champion": championship_matchup["predicted_winner"],
-    }
+    return seeded_rounds(play_round, seeds, list(fmt.round_names), fmt.home_advantages(home_advantage))[1]
 
 
 def _simulate_regular_season_games(
@@ -199,12 +154,12 @@ def _simulate_regular_season_games(
 
 def _simulate_conference_champions(
     conferences: dict[str, list[str]], wins: dict[str, int], point_differential: dict[str, int],
-    conference_champion_totals: dict[str, int],
+    conference_champion_totals: dict[str, int], title_games: dict[str, tuple[str, ...]],
 ) -> dict[str, str]:
     """{conference: champion_team_id} for one simulated regular season --
     mutates conference_champion_totals in place."""
     champions = {
-        conference: _conference_champion(members, wins, point_differential)
+        conference: _conference_champion(members, wins, point_differential, title_games.get(conference, ()))
         for conference, members in conferences.items()
     }
     for champion_team in champions.values():
@@ -224,6 +179,8 @@ def simulate_season(
     home_advantage: float = DEFAULT_HOME_ADVANTAGE,
     k_factor: float = DEFAULT_K_FACTOR,
     rng: random.Random | None = None,
+    fmt: CfpFormat = TWELVE_TEAMS,
+    title_games: dict[str, tuple[str, ...]] | None = None,
 ) -> dict[str, dict]:
     """Runs `simulations` Monte Carlo season paths from today's actual record forward.
 
@@ -234,7 +191,8 @@ def simulate_season(
     score_teams is called once per simulated season with that
     iteration's final (wins, losses, ratings) and must return a
     {team_id: score} dict (lower is better) for every tracked team --
-    used only to pick the CFP field, not game outcomes.
+    used only to pick the CFP field (`fmt`'s size and places), not game
+    outcomes. title_games: see _conference_champion, per conference.
     """
     rng = rng or random.Random()
     teams = set(team_conference)
@@ -260,14 +218,14 @@ def simulate_season(
             if wins[team_id] >= BOWL_ELIGIBILITY_WINS:
                 bowl_totals[team_id] += 1
 
-        champions = _simulate_conference_champions(conferences, wins, point_differential, conference_champion_totals)
+        champions = _simulate_conference_champions(conferences, wins, point_differential, conference_champion_totals, title_games or {})
 
         model_scores = score_teams(wins, losses, ratings)
-        seeds = _select_cfp_field(model_scores, champions)
+        seeds = _select_cfp_field(model_scores, champions, team_conference, fmt)
         for team_id in seeds:
             cfp_totals[team_id] += 1
 
-        champion = _simulate_cfp_bracket(seeds, ratings, home_advantage, rng)
+        champion = _simulate_cfp_bracket(seeds, ratings, home_advantage, rng, fmt)
         championship_totals[champion] += 1
 
     return {

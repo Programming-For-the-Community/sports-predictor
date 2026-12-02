@@ -18,10 +18,10 @@ import event_prediction
 import season_simulation
 from library.features.elo import sport_elo_ratings
 from library.serving import bracket_projection
-from library.serving.bracket_simulation import BracketSimulation, RealPostseason, elo_rules
+from library.serving.bracket_simulation import BracketSimulation, RealPostseason, elo_rules, seeded_rounds
 from library.serving import model_loader, season_projection_common
 from library.serving.common import enrich_bracket_team_names, enrich_team_standings
-from library.serving.ncaafb_reads import _home_and_away
+from library.serving.ncaafb_reads import _actual_result, _home_and_away
 from library.storage.feature_storage import FeatureStorage
 from library.storage.season_projections import season_projection_key
 
@@ -29,6 +29,7 @@ logger = logging.getLogger("ncaafb-predict")
 
 SPORT = "ncaafb"
 RANKING_MODEL_NAME = "national-ranking"
+POSTSEASON = "postseason"
 
 
 def _current_season_events(storage: FeatureStorage) -> tuple[list[dict], list[dict], list[dict], int | None]:
@@ -80,8 +81,8 @@ def _remaining_game_inputs(
     """(remaining_games, team_next_event) from this season's own
     still-scheduled games, earliest first -- mutates team_conference in
     place with any scheduled-only team not already known from a completed
-    game. remaining_games only keeps a pairing when both sides have a
-    known conference (excludes FCS buy games)."""
+    game. remaining_games only keeps a regular-season pairing when both
+    sides have a known conference (excludes FCS buy games)."""
     scheduled_sorted = sorted(scheduled, key=lambda e: e.get("event_date", ""))
     remaining_games = []
     team_next_event: dict[str, str] = {}
@@ -94,11 +95,24 @@ def _remaining_game_inputs(
             team_conference.setdefault(home_id, event["home_conference"])
         if event.get("away_conference"):
             team_conference.setdefault(away_id, event["away_conference"])
-        if home_id in team_conference and away_id in team_conference:
+        if event.get("season_type") != POSTSEASON and home_id in team_conference and away_id in team_conference:
             remaining_games.append((home_id, away_id))
         team_next_event.setdefault(home_id, event["event_key"])
         team_next_event.setdefault(away_id, event["event_key"])
     return remaining_games, team_next_event
+
+
+def _title_games(events: list[dict], team_conference: dict[str, str]) -> dict[str, tuple[str, ...]]:
+    """Each conference's title game: (winner,) once played, else its two teams."""
+    games = {}
+    for event in events:
+        home_away = _home_and_away(event) if event.get("conference_title_game") else None
+        if home_away is None:
+            continue
+        result = _actual_result(event) if event.get("status") == "completed" else None
+        teams = home_away if result is None else (home_away[0] if result["home_won"] else home_away[1],)
+        games[team_conference.get(home_away[0])] = teams
+    return games
 
 
 def _season_standings_inputs(storage: FeatureStorage) -> dict:
@@ -124,6 +138,7 @@ def _season_standings_inputs(storage: FeatureStorage) -> dict:
         "current_ratings": current_ratings,
         "team_conference": team_conference,
         "remaining_games": remaining_games,
+        "title_games": _title_games(scheduled + completed, team_conference),
         "team_next_event": team_next_event,
         "team_last_completed_date": team_last_completed_date,
         "real_current_rank": _real_current_ranks(completed + scheduled),
@@ -210,22 +225,62 @@ def _real_current_ranks(events: list[dict]) -> dict[str, int]:
 
 
 CFP_GROUP = "College Football Playoff"
-ROUND_ODDS_COLUMNS = [
-    ("Quarterfinals", "Quarterfinals"), ("Semifinals", "Semifinals"), ("Final", "National Championship"), ("Title", None),
-]
+TITLE_COLUMN = "Title"
+
+
+def _round_odds_columns(fmt: season_simulation.CfpFormat) -> list[tuple[str, str | None]]:
+    short = {"Second Round": "2nd round", "National Championship": "Final"}
+    return [(short.get(name, name), name) for name in fmt.round_names[1:]] + [(TITLE_COLUMN, None)]
+
+
+def _real_cfp_field(events: list[dict], projected: list[str], ranks: dict[str, int]) -> list[str] | None:
+    """The real field's seeds, best first, once every first-round game is
+    set -- the number of seeds says how big the field is. A bye seed not yet
+    in a game is filled by poll rank, then the projected order."""
+    by_seed: dict[int, str] = {}
+    for event in events:
+        home_away = _home_and_away(event)
+        if home_away is None:
+            continue
+        for team, seed in zip(home_away, (event.get("home_seed"), event.get("away_seed"))):
+            if seed is not None:
+                by_seed[int(seed)] = team
+    if not by_seed:
+        return None
+    size = max(by_seed)
+    fmt = _format_for_size(size)
+    if fmt is None or any(seed not in by_seed for seed in range(fmt.byes + 1, size + 1)):
+        return None
+    taken = set(by_seed.values())
+    order = {team: i for i, team in enumerate(projected)}
+    byes = sorted(
+        {*projected, *ranks} - taken, key=lambda t: (ranks.get(t, float("inf")), order.get(t, float("inf"))),
+    )
+    for seed in range(1, fmt.byes + 1):
+        if seed not in by_seed:
+            if not byes:
+                return None
+            by_seed[seed] = byes.pop(0)
+    return [by_seed[seed] for seed in range(1, size + 1)]
+
+
+def _format_for_size(size: int) -> season_simulation.CfpFormat | None:
+    return next((fmt for fmt in season_simulation.CFP_FORMATS.values() if fmt.size == size), None)
 
 
 def _bracket_payload(
     storage: FeatureStorage, s3, predictions_table, season_inputs: dict,
     estimator, model_card: dict, teams: list[str], simulation: dict[str, dict],
 ) -> dict | None:
-    """The 12-team CFP bracket as one simulated run -- see library.serving.
-    bracket_simulation. Seeds from the season simulation's own projected
-    end-of-year wins once the regular season still has games left, else
-    real wins. point_differential/ratings stay at today's real value
-    either way -- simulate_season doesn't project either forward. None
-    if fewer than CFP_FIELD_SIZE teams are tracked."""
-    if len(teams) < season_simulation.CFP_FIELD_SIZE:
+    """The CFP bracket as one simulated run -- see library.serving.
+    bracket_simulation. Once the real field is out, its own seeds. Before
+    that, seeds from the season simulation's projected end-of-year wins
+    while the regular season still has games left, else real wins.
+    point_differential/ratings stay at today's real value either way --
+    simulate_season doesn't project either forward. None if fewer teams
+    are tracked than the season's field holds. "real_field" says which."""
+    fmt = season_simulation.cfp_format(season_inputs["current_season"])
+    if len(teams) < fmt.size:
         return None
 
     regular_season_over = not season_inputs["remaining_games"]
@@ -238,46 +293,29 @@ def _bracket_payload(
     model_scores = _batch_score_teams(estimator, model_card, teams, season_inputs, wins, losses, season_inputs["current_ratings"])
     conferences = season_simulation._group_by_conference(season_inputs["team_conference"])
     champions = {
-        conference: season_simulation._conference_champion(members, wins, season_inputs["point_differential"])
+        conference: season_simulation._conference_champion(
+            members, wins, season_inputs["point_differential"], season_inputs["title_games"].get(conference, ()),
+        )
         for conference, members in conferences.items()
     }
-    seeds = season_simulation._select_cfp_field(model_scores, champions)
-    seed_number = {team_id: rank + 1 for rank, team_id in enumerate(seeds)}
-    one, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve = seeds
-
-    home_advantage = season_simulation.DEFAULT_HOME_ADVANTAGE
-
-    def topology(play_round) -> dict:
-        def pair(a: str, b: str):
-            return (a, b, seed_number[a], seed_number[b])
-
-        # Campus sites in the first round; neutral bowls after it.
-        round_of_12, (r1_5v12, r1_6v11, r1_7v10, r1_8v9) = play_round(
-            "Round of 12", [pair(five, twelve), pair(six, eleven), pair(seven, ten), pair(eight, nine)], home_advantage,
-        )
-        quarterfinals, (qf1, qf2, qf3, qf4) = play_round(
-            "Quarterfinals",
-            [
-                (one, r1_8v9[0], seed_number[one], r1_8v9[1]),
-                (two, r1_5v12[0], seed_number[two], r1_5v12[1]),
-                (three, r1_6v11[0], seed_number[three], r1_6v11[1]),
-                (four, r1_7v10[0], seed_number[four], r1_7v10[1]),
-            ],
-            0.0,
-        )
-        semifinals, (sf1, sf2) = play_round(
-            "Semifinals", [(qf1[0], qf4[0], qf1[1], qf4[1]), (qf2[0], qf3[0], qf2[1], qf3[1])], 0.0,
-        )
-        championship, (champion,) = play_round("National Championship", [(sf1[0], sf2[0], sf1[1], sf2[1])], 0.0)
-        return {"rounds": [round_of_12, quarterfinals, semifinals, championship], "champion": champion[0]}
-
+    projected = season_simulation._select_cfp_field(model_scores, champions, season_inputs["team_conference"], fmt)
     events = bracket_projection.real_postseason_events(
         storage, SPORT, season_inputs["current_season"], lambda event: bool(event.get("is_playoff_game")),
     )
+    real_seeds = _real_cfp_field(events, projected, season_inputs["real_current_rank"])
+    seeds = real_seeds or projected
+    if real_seeds:
+        fmt = _format_for_size(len(real_seeds))
+    home_advantages = fmt.home_advantages(season_simulation.DEFAULT_HOME_ADVANTAGE)
+
+    def topology(play_round) -> dict:
+        rounds, champion = seeded_rounds(play_round, seeds, list(fmt.round_names), home_advantages)
+        return {"rounds": rounds, "champion": champion}
+
     real = RealPostseason(events, bracket_projection.logged_home_probability(event_prediction, storage, s3, predictions_table, logger))
     engine = BracketSimulation(real, elo_rules(season_inputs["current_ratings"]))
-    bracket = engine.run(topology, ROUND_ODDS_COLUMNS, group_of=lambda team: CFP_GROUP)
-    return enrich_bracket_team_names(storage, SPORT, bracket)
+    bracket = engine.run(topology, _round_odds_columns(fmt), group_of=lambda team: CFP_GROUP)
+    return {**enrich_bracket_team_names(storage, SPORT, bracket), "real_field": real_seeds is not None}
 
 
 def postseason_active(storage: FeatureStorage) -> bool:
@@ -292,7 +330,7 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
     simulation: dict[str, dict] = {}
     model_rankings: dict[str, int] = {}
     bracket = None
-    if len(teams) >= season_simulation.CFP_FIELD_SIZE:
+    if len(teams) >= season_simulation.cfp_format(season_inputs["current_season"]).size:
         try:
             estimator, model_card = model_loader.load_current_model(s3, SPORT, RANKING_MODEL_NAME)
 
@@ -303,6 +341,7 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
                 season_inputs["wins"], season_inputs["losses"], season_inputs["point_differential"],
                 season_inputs["remaining_games"], season_inputs["current_ratings"],
                 season_inputs["team_conference"], score_teams,
+                fmt=season_simulation.cfp_format(season_inputs["current_season"]), title_games=season_inputs["title_games"],
             )
         except model_loader.NoPromotedModelError:
             logger.warning("No promoted %s model -- season simulation and ranking skipped this run", RANKING_MODEL_NAME)
@@ -337,6 +376,8 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
         reverse=True,
     )
     standings = enrich_team_standings(storage, SPORT, standings)
+    if bracket and bracket["real_field"]:
+        bracket_projection.apply_bracket_odds(standings, bracket, {TITLE_COLUMN: "championship_probability"}, "playoff_probability")
 
     return {
         "sport": SPORT,

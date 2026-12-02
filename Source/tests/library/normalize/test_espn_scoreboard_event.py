@@ -281,6 +281,16 @@ class TestScoreboardEventFeatureFields:
         assert item["home_current_rank"] == 9
         assert "away_current_rank" not in item
 
+    def test_a_college_basketball_postseason_rank_is_the_tournament_seed(self):
+        raw = _scoreboard_event()
+        raw["season"]["type"] = 3
+        raw["competitions"][0]["competitors"][0]["curatedRank"] = {"current": 11}
+
+        item = scoreboard_event_to_event_item(raw, "ncaambb")
+
+        assert item["home_seed"] == 11
+        assert "home_current_rank" not in item
+
 
 def test_the_pregame_injury_stamp_is_carried_onto_the_event():
     raw = _scoreboard_event(home_injuries=[], injuries_as_of="2026-11-11T23:30:00+00:00")

@@ -40,44 +40,56 @@ class TestConferenceChampion:
         assert season_simulation._conference_champion(members, wins, point_differential) == "b"
 
 
+class TestCfpFormat:
+    def test_twelve_teams_through_2026_then_twenty_four(self):
+        sizes = {season: season_simulation.cfp_format(season).size for season in (None, 2024, 2026, 2027, 2031)}
+
+        assert sizes == {None: 12, 2024: 12, 2026: 12, 2027: 24, 2031: 24}
+
+    def test_byes_and_campus_rounds(self):
+        twelve, twenty_four = season_simulation.TWELVE_TEAMS, season_simulation.TWENTY_FOUR_TEAMS
+
+        assert (twelve.byes, twenty_four.byes) == (4, 8)
+        assert twelve.home_advantages(55) == [55, 0.0, 0.0, 0.0]
+        assert twenty_four.home_advantages(55) == [55, 55, 0.0, 0.0, 0.0]
+
+
+class TestConferenceChampionTitleGame:
+    def test_a_played_title_game_decides_it(self):
+        assert season_simulation._conference_champion(["a", "b", "c"], {"a": 12, "b": 9}, {}, ("b",)) == "b"
+
+    def test_before_it_is_played_only_its_two_teams_count(self):
+        assert season_simulation._conference_champion(["a", "b", "c"], {"a": 12, "b": 9, "c": 8}, {}, ("b", "c")) == "b"
+
+
 class TestSelectCfpField:
-    # 6 conference champions (a1 best by score, f1 worst) plus 14 other
-    # ranked teams -- exceeds CFP_AUTO_BIDS (5), so exactly one champion
-    # (f1, the worst-ranked) should miss the field entirely, and the
-    # 5th-best champion should land in the general seeding pool
-    # alongside the at-large teams rather than getting a bye.
-    MODEL_SCORES = {
-        "e1": 1, "b1": 2, "r3": 3, "r4": 4, "a1": 5, "r6": 6, "r7": 7, "d1": 8,
-        "r9": 9, "r10": 10, "r11": 11, "r12": 12, "r13": 13, "r14": 14, "c1": 15,
-        "r16": 16, "r17": 17, "r18": 18, "r19": 19, "f1": 20,
-    }
-    CHAMPIONS = {"ConfA": "a1", "ConfB": "b1", "ConfC": "c1", "ConfD": "d1", "ConfE": "e1", "ConfF": "f1"}
+    # Ranked t1..t30; power-conference champions t2, t5, t9 and t20, the best
+    # other-conference team t18, Notre Dame (87) ranked 11th.
+    SCORES = {("87" if n == 11 else f"t{n}"): n for n in range(1, 31)}
+    CONFERENCE = {team: "SEC" for team in SCORES} | {"t18": "American", "t25": "Mountain West", "87": "FBS Independents"}
+    CHAMPIONS = {"SEC": "t2", "Big Ten": "t5", "ACC": "t9", "Big 12": "t20", "American": "t25"}
 
-    def test_returns_exactly_twelve_seeds(self):
-        seeds = season_simulation._select_cfp_field(self.MODEL_SCORES, self.CHAMPIONS)
+    def _field(self, scores=None, fmt=season_simulation.TWELVE_TEAMS):
+        return season_simulation._select_cfp_field(scores or self.SCORES, self.CHAMPIONS, self.CONFERENCE, fmt)
 
-        assert len(seeds) == 12
-        assert len(set(seeds)) == 12
+    def test_seeded_straight_from_the_ranking_with_guaranteed_teams_at_the_back(self):
+        assert self._field() == ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "87", "t18", "t20"]
 
-    def test_four_highest_ranked_champions_get_the_top_four_bye_seeds(self):
-        seeds = season_simulation._select_cfp_field(self.MODEL_SCORES, self.CHAMPIONS)
+    def test_a_champion_gets_no_bye_for_being_one(self):
+        assert self._field()[:4] == ["t1", "t2", "t3", "t4"]
 
-        assert seeds[:4] == ["e1", "b1", "a1", "d1"]
+    def test_notre_dame_outside_the_top_twelve_is_not_guaranteed(self):
+        scores = {**self.SCORES, "87": 13.5}
 
-    def test_fifth_ranked_champion_gets_an_auto_bid_but_no_bye(self):
-        seeds = season_simulation._select_cfp_field(self.MODEL_SCORES, self.CHAMPIONS)
+        assert "87" not in self._field(scores)
 
-        assert "c1" in seeds[4:]
+    def test_twenty_four_teams(self):
+        field = self._field(fmt=season_simulation.TWENTY_FOUR_TEAMS)
 
-    def test_sixth_ranked_champion_misses_the_field_entirely(self):
-        seeds = season_simulation._select_cfp_field(self.MODEL_SCORES, self.CHAMPIONS)
+        assert field == sorted(self.SCORES, key=self.SCORES.get)[:24]
 
-        assert "f1" not in seeds
-
-    def test_at_large_seeds_are_the_best_remaining_teams_by_score(self):
-        seeds = season_simulation._select_cfp_field(self.MODEL_SCORES, self.CHAMPIONS)
-
-        assert set(seeds[4:]) == {"c1", "r3", "r4", "r6", "r7", "r9", "r10", "r11"}
+    def test_the_best_other_conference_team_need_not_be_a_champion(self):
+        assert "t18" in self._field() and "t25" not in self._field()
 
 
 class TestSimulateCfpBracket:
@@ -104,53 +116,14 @@ class TestSimulateCfpBracket:
         assert championships / 300 > 0.35
 
 
-class TestProjectCfpBracket:
-    SEEDS = [f"s{n}" for n in range(1, 13)]
+    def test_a_twenty_four_team_field(self):
+        seeds = [f"s{n}" for n in range(1, 25)]
 
-    def test_returns_four_rounds_with_the_right_matchup_counts(self):
-        ratings = {team: 1500 for team in self.SEEDS}
+        champion = season_simulation._simulate_cfp_bracket(
+            seeds, {"s24": 4000}, home_advantage=55, rng=random.Random(1), fmt=season_simulation.TWENTY_FOUR_TEAMS,
+        )
 
-        result = season_simulation.project_cfp_bracket(self.SEEDS, ratings, home_advantage=55)
-
-        rounds = {r["round"]: r["matchups"] for r in result["rounds"]}
-        assert len(rounds["Round of 12"]) == 4
-        assert len(rounds["Quarterfinals"]) == 4
-        assert len(rounds["Semifinals"]) == 2
-        assert len(rounds["National Championship"]) == 1
-        assert result["champion"] in self.SEEDS
-
-    def test_no_rng_needed_and_deterministic_across_calls(self):
-        ratings = {f"s{n}": 1700 - n * 10 for n in range(1, 13)}
-
-        first = season_simulation.project_cfp_bracket(self.SEEDS, ratings, home_advantage=55)
-        second = season_simulation.project_cfp_bracket(self.SEEDS, ratings, home_advantage=55)
-
-        assert first == second
-
-    def test_a_much_stronger_top_seed_is_favored_to_win_it_all(self):
-        ratings = {"s1": 2200}  # everyone else defaults to DEFAULT_STARTING_RATING (1500)
-
-        result = season_simulation.project_cfp_bracket(self.SEEDS, ratings, home_advantage=55)
-
-        assert result["champion"] == "s1"
-
-    def test_round_of_12_pairs_five_with_twelve_six_with_eleven_seven_with_ten_eight_with_nine(self):
-        ratings = {team: 1500 for team in self.SEEDS}
-
-        result = season_simulation.project_cfp_bracket(self.SEEDS, ratings, home_advantage=55)
-
-        round_of_12_pairs = {frozenset((m["team_a"], m["team_b"])) for m in result["rounds"][0]["matchups"]}
-        assert round_of_12_pairs == {
-            frozenset(("s5", "s12")), frozenset(("s6", "s11")), frozenset(("s7", "s10")), frozenset(("s8", "s9")),
-        }
-
-    def test_seeds_one_through_four_have_a_bye_into_the_quarterfinals(self):
-        ratings = {team: 1500 for team in self.SEEDS}
-
-        result = season_simulation.project_cfp_bracket(self.SEEDS, ratings, home_advantage=55)
-
-        round_of_12_teams = {t for m in result["rounds"][0]["matchups"] for t in (m["team_a"], m["team_b"])}
-        assert round_of_12_teams.isdisjoint({"s1", "s2", "s3", "s4"})
+        assert champion == "s24"
 
 
 class TestSimulateSeason:
@@ -265,18 +238,3 @@ class TestSimulateSeason:
         )
 
         assert result[self.STRONG_TEAM]["projected_wins"] == pytest.approx(5.0)
-
-
-class TestProjectMatchupSeedOrder:
-    def test_the_better_seed_is_always_listed_first_as_host(self):
-        result = season_simulation.project_matchup("low", "top", 6, 1, {"low": 1500.0, "top": 1500.0}, 0.0)
-
-        assert (result["team_a"], result["seed_a"]) == ("top", 1)
-        assert (result["team_b"], result["seed_b"]) == ("low", 6)
-
-
-def test_simulates_on_the_sports_own_elo_scale():
-    from library.features.elo import params_for
-
-    assert season_simulation.DEFAULT_HOME_ADVANTAGE == params_for("ncaafb").home_advantage
-    assert season_simulation.DEFAULT_K_FACTOR == params_for("ncaafb").k_factor
