@@ -94,7 +94,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Configure AWS Credentials (via OIDC)
-      uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
       with:
         role-to-assume: ${{ secrets.AWS_DEPLOY_SVC_ACCT_ARN }}
         aws-region: ${{ vars.AWS_RESOURCE_REGION }}
@@ -149,7 +149,7 @@ jobs:
     # (Lambdas, CloudFront), then the rest (including the wait for Lambda's
     # network interfaces).
     - name: Renew AWS Credentials before the data stores
-      uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
       with:
         role-to-assume: ${{ secrets.AWS_DEPLOY_SVC_ACCT_ARN }}
         aws-region: ${{ vars.AWS_RESOURCE_REGION }}
@@ -165,7 +165,7 @@ jobs:
         terraform -chdir=Terraform destroy -auto-approve -lock-timeout=10m "${targets[@]}"
 
     - name: Renew AWS Credentials before the rest
-      uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
       with:
         role-to-assume: ${{ secrets.AWS_DEPLOY_SVC_ACCT_ARN }}
         aws-region: ${{ vars.AWS_RESOURCE_REGION }}
