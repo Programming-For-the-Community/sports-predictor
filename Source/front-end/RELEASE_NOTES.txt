@@ -3,4 +3,4 @@
 # Short, plain sentences about what's new or fixed -- no technical details;
 # keep it brief, it's read on a phone screen.
 # Lines starting with # are ignored; 200 characters max.
-Basketball games now list projected 3-pointers, steals and blocks, before, during and after the game. The NBA Cup bracket follows the real seeding and host teams.
+Stronger security for the app's connection to our servers. Basketball games list projected 3-pointers, steals and blocks, and brackets follow the real matchups.

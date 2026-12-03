@@ -40,7 +40,7 @@ resource "aws_lambda_function" "model_performance" {
   source_code_hash = data.archive_file.model_performance_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       AWS_ACCOUNT_ID              = var.account_id
       MODEL_ARTIFACTS_BUCKET_NAME = aws_s3_bucket.model_artifacts.bucket
       PREDICTIONS_TABLE_NAME      = aws_dynamodb_table.predictions.name
@@ -50,7 +50,7 @@ resource "aws_lambda_function" "model_performance" {
       EVENTS_TABLE_NAME            = aws_dynamodb_table.events.name
       PLAYER_GAME_STATS_TABLE_NAME = aws_dynamodb_table.player_game_stats.name
       TEAM_GAME_STATS_TABLE_NAME   = aws_dynamodb_table.team_game_stats.name
-    }
+    })
   }
 
   logging_config {

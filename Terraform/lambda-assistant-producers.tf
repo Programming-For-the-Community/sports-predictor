@@ -50,7 +50,7 @@ resource "aws_lambda_function" "assistant_cost_snapshot" {
   source_code_hash = data.archive_file.assistant_producer_placeholder.output_base64sha256
 
   environment {
-    variables = merge(local.assistant_producer_settings, {
+    variables = merge(local.lambda_tls_environment, local.assistant_producer_settings, {
       AWS_ACCOUNT_ID              = var.account_id
       MODEL_ARTIFACTS_BUCKET_NAME = aws_s3_bucket.model_artifacts.bucket
       PROJECT_BUDGET_NAME         = aws_budgets_budget.project.name
@@ -99,7 +99,7 @@ resource "aws_lambda_function" "assistant_traffic_aggregate" {
   source_code_hash = data.archive_file.assistant_producer_placeholder.output_base64sha256
 
   environment {
-    variables = merge(local.assistant_producer_settings, {
+    variables = merge(local.lambda_tls_environment, local.assistant_producer_settings, {
       AWS_ACCOUNT_ID               = var.account_id
       MODEL_ARTIFACTS_BUCKET_NAME  = aws_s3_bucket.model_artifacts.bucket
       WAF_CLOUDFRONT_LOG_GROUP     = aws_cloudwatch_log_group.waf_cloudfront.name

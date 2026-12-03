@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/api/platform_http_client.dart';
 import '../../core/auth/auth_repository.dart';
 import '../../core/config/app_config.dart';
 import 'assistant_models.dart';
@@ -14,7 +15,7 @@ import 'assistant_models.dart';
 /// conversation's session id. The answer streams back as SSE `data:` lines;
 /// on web the browser client delivers them together at the end.
 class AssistantClient {
-  AssistantClient(this._ref, {http.Client? httpClient}) : _httpClient = httpClient ?? http.Client();
+  AssistantClient(this._ref, {http.Client? httpClient}) : _httpClient = httpClient ?? platformHttpClient();
 
   static const sessionHeader = 'X-Amzn-Bedrock-AgentCore-Runtime-Session-Id';
   // A turn can make several model and tool calls; CloudFront allows 60s

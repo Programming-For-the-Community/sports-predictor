@@ -56,7 +56,7 @@ resource "aws_lambda_function" "ncaambb_normalize" {
   source_code_hash = data.archive_file.ncaambb_normalize_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       AWS_ACCOUNT_ID               = var.account_id
       RAW_BUCKET_NAME              = aws_s3_bucket.raw_data_lake.bucket
       ENTITIES_TABLE_NAME          = aws_dynamodb_table.entities.name
@@ -65,7 +65,7 @@ resource "aws_lambda_function" "ncaambb_normalize" {
       # PipelineStorage's constructor requires all four table names
       # regardless of which one a given invocation actually writes to.
       TEAM_GAME_STATS_TABLE_NAME = aws_dynamodb_table.team_game_stats.name
-    }
+    })
   }
 
   vpc_config {

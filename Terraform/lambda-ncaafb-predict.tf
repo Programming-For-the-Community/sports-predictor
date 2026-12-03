@@ -26,7 +26,7 @@ resource "aws_lambda_function" "ncaafb_predict" {
   memory_size = 2048
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       # Known at deploy time (secrets.AWS_ACCOUNT_ID -> TF_VAR_account_id) --
       # avoids get_account_id() (library/aws/account.py) needing to call
       # STS at runtime, which this VPC-attached Lambda has no route to
@@ -39,7 +39,7 @@ resource "aws_lambda_function" "ncaafb_predict" {
       PLAYER_GAME_STATS_TABLE_NAME = aws_dynamodb_table.player_game_stats.name
       TEAM_GAME_STATS_TABLE_NAME   = aws_dynamodb_table.team_game_stats.name
       RAW_BUCKET_NAME              = aws_s3_bucket.raw_data_lake.bucket
-    }
+    })
   }
 
   vpc_config {

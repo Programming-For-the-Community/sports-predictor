@@ -59,7 +59,7 @@ resource "aws_lambda_function" "predict_read" {
   source_code_hash = data.archive_file.predict_read_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       # Known at deploy time -- avoids get_account_id() (library/aws/
       # account.py) needing an STS call on every cold start.
       AWS_ACCOUNT_ID              = var.account_id
@@ -81,7 +81,7 @@ resource "aws_lambda_function" "predict_read" {
       PGA_PREDICT_FUNCTION_NAME     = aws_lambda_function.pga_predict.function_name
       F1_PREDICT_FUNCTION_NAME      = aws_lambda_function.f1_predict.function_name
       NHL_PREDICT_FUNCTION_NAME     = aws_lambda_function.nhl_predict.function_name
-    }
+    })
   }
 
   logging_config {

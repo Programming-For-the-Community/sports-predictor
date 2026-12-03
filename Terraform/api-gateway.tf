@@ -2,11 +2,8 @@
 resource "aws_api_gateway_rest_api" "main" {
   name = "${var.project}-api"
 
-  # The default execute-api.<region>.amazonaws.com endpoint can't be
-  # restricted below TLS 1.0 and has no security_policy control at all --
-  # disabled once api-gateway-domain.tf's custom domain (TLS_1_2) takes
-  # over as CloudFront's origin, so the weak default endpoint doesn't stay
-  # reachable in parallel for no reason.
+  # Callers reach the API only through api-gateway-domain.tf's custom
+  # domain and its TLS security policy.
   disable_execute_api_endpoint = true
 
   # Gzips any response of 1 KB or more for a client that sends

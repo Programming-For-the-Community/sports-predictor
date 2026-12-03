@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../api/platform_http_client.dart';
 import '../config/app_config.dart';
 
 /// The one published APK: a single S3 object at a stable key
@@ -67,7 +68,7 @@ class AppRelease {
 String formatMegabytes(int bytes) => '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 
 class AppReleaseClient {
-  AppReleaseClient({http.Client? httpClient}) : _httpClient = httpClient ?? http.Client();
+  AppReleaseClient({http.Client? httpClient}) : _httpClient = httpClient ?? platformHttpClient();
 
   // Browsers forbid setting User-Agent; theirs already names Android.
   static const _headers = kIsWeb ? <String, String>{} : {'User-Agent': androidAppUserAgent};

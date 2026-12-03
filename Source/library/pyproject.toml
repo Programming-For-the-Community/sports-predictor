@@ -15,5 +15,8 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["library", "library.assistant", "library.aws", "library.data_backfills", "library.features", "library.http", "library.ml", "library.normalize", "library.performance", "library.schema", "library.serving", "library.storage"]
 
+[tool.setuptools.package-data]
+"library.http" = ["openssl-pq.cnf"]
+
 [tool.setuptools.package-dir]
 library = "."

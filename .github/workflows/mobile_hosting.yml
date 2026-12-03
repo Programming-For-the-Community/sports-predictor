@@ -179,7 +179,8 @@ jobs:
 
       # ANDROID_APP=true is what makes the build behave as the app
       # (lib/core/mobile/app_shell.dart): rolling session, background
-      # checks, in-app updates.
+      # checks, in-app updates. cronetHttpNoPlay=true bundles Cronet into the
+      # APK instead of loading it from Google Play Services.
       - name: Build APK
         if: steps.version.outputs.released == 'true'
         # Gradle's release shrink/package stage prints nothing for several
@@ -198,6 +199,7 @@ jobs:
             --build-number="$VERSION_CODE" \
             --dart-define-from-file=config/prod.json \
             --dart-define=ANDROID_APP=true \
+            --dart-define=cronetHttpNoPlay=true \
             --dart-define=APP_VERSION_CODE="$VERSION_CODE"
 
       - name: Describe release

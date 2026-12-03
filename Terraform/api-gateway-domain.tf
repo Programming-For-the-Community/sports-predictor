@@ -1,15 +1,13 @@
-# Gets API Gateway off its default execute-api.<region>.amazonaws.com
-# endpoint. That default endpoint is AWS-managed and cannot be
-# restricted below TLS 1.0 -- there's no security_policy control on it at
-# all, unlike a custom domain name, which supports TLS_1_2. CloudFront
-# itself was already TLS 1.2-only end to end (cloudfront.tf's
-# minimum_protocol_version/origin_ssl_protocols), so the real gap was the
-# default endpoint remaining reachable in parallel, completely bypassing
-# CloudFront, with no TLS floor at all.
+# CloudFront's API origin. The default execute-api endpoint is disabled
+# (api-gateway.tf), so this domain is the only way in.
 resource "aws_api_gateway_domain_name" "main" {
   domain_name              = local.api_domain
   regional_certificate_arn = aws_acm_certificate_validation.api_gateway.certificate_arn
-  security_policy          = "TLS_1_2"
+  # TLS 1.3 and 1.2 with forward-secret ciphers only, offering hybrid
+  # post-quantum key exchange (X25519MLKEM768). BASIC accepts any TLS server
+  # name; STRICT would reject requests whose server name isn't this domain.
+  security_policy      = "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09"
+  endpoint_access_mode = "BASIC"
 
   endpoint_configuration {
     types = ["REGIONAL"]

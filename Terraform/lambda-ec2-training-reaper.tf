@@ -46,7 +46,7 @@ resource "aws_lambda_function" "ec2_training_reaper" {
   source_code_hash = data.archive_file.ec2_training_reaper_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       ECS_CLUSTER_NAME     = aws_ecs_cluster.main.name
       PROJECT_TAG_VALUE    = var.project
       GRACE_PERIOD_MINUTES = "5"
@@ -59,7 +59,7 @@ resource "aws_lambda_function" "ec2_training_reaper" {
       MAX_RETRIES          = "3"
       SCHEDULER_GROUP_NAME = aws_scheduler_schedule_group.sports_predictor.name
       SCHEDULER_ROLE_ARN   = aws_iam_role.eventbridge_invoke.arn
-    }
+    })
   }
 
   logging_config {

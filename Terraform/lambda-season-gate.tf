@@ -38,6 +38,10 @@ resource "aws_lambda_function" "season_gate" {
   filename         = data.archive_file.season_gate_placeholder.output_path
   source_code_hash = data.archive_file.season_gate_placeholder.output_base64sha256
 
+  environment {
+    variables = local.lambda_tls_environment
+  }
+
   logging_config {
     log_format = "Text"
     log_group  = aws_cloudwatch_log_group.season_gate.name

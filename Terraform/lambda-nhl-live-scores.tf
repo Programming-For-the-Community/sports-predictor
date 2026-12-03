@@ -43,7 +43,7 @@ resource "aws_lambda_function" "nhl_live_scores" {
   source_code_hash = data.archive_file.nhl_live_scores_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       # The S3 cache reads/writes pass ExpectedBucketOwner, which needs this.
       AWS_ACCOUNT_ID    = var.account_id
       RAW_BUCKET_NAME   = aws_s3_bucket.raw_data_lake.bucket
@@ -56,7 +56,7 @@ resource "aws_lambda_function" "nhl_live_scores" {
       EVENTS_TABLE_NAME            = aws_dynamodb_table.events.name
       PLAYER_GAME_STATS_TABLE_NAME = aws_dynamodb_table.player_game_stats.name
       TEAM_GAME_STATS_TABLE_NAME   = aws_dynamodb_table.team_game_stats.name
-    }
+    })
   }
 
   logging_config {

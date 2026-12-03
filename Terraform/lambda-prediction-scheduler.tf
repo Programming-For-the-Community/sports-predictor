@@ -41,12 +41,12 @@ resource "aws_lambda_function" "prediction_scheduler" {
   source_code_hash = data.archive_file.prediction_scheduler_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       AWS_ACCOUNT_ID         = var.account_id
       PROJECT_NAME           = var.project
       EVENTS_TABLE_NAME      = aws_dynamodb_table.events.name
       PREDICTIONS_TABLE_NAME = aws_dynamodb_table.predictions.name
-    }
+    })
   }
 
   logging_config {

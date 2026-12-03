@@ -8,11 +8,14 @@ answers Android user agents only.
 
 ```sh
 flutter build apk --release --target-platform android-arm64 \
-  --dart-define-from-file=config/dev.json --dart-define=ANDROID_APP=true
+  --dart-define-from-file=config/dev.json --dart-define=ANDROID_APP=true \
+  --dart-define=cronetHttpNoPlay=true
 ```
 
 `ANDROID_APP=true` is what makes the build run as the app (rolling 30-day
-session, background checks, in-app updates). Without `android/key.properties`
+session, background checks, in-app updates). `cronetHttpNoPlay=true` bundles
+Cronet, the app's HTTP client, into the APK; `app/gradle.lockfile` pins that
+build, so a build without the flag fails dependency locking. Without `android/key.properties`
 the release build is signed with the debug key and can't update an installed
 release build.
 

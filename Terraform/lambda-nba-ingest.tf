@@ -45,12 +45,12 @@ resource "aws_lambda_function" "nba_ingest" {
   source_code_hash = data.archive_file.nba_ingest_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       AWS_ACCOUNT_ID    = var.account_id
       RAW_BUCKET_NAME   = aws_s3_bucket.raw_data_lake.bucket
       ESPN_API_ROOT_URL = var.espn_api_root_url
       ESPN_USER_AGENT   = var.espn_user_agent
-    }
+    })
   }
 
   logging_config {

@@ -46,7 +46,7 @@ resource "aws_lambda_function" "nfl_ingest" {
   source_code_hash = data.archive_file.nfl_ingest_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       # enrichment.py's depth_chart_cache.attach_depth_charts/home_away_
       # team_ids call library.aws.account.get_account_id() unconditionally
       # (for S3's ExpectedBucketOwner) -- missing here since this Lambda
@@ -59,7 +59,7 @@ resource "aws_lambda_function" "nfl_ingest" {
       ESPN_API_ROOT_URL      = var.espn_api_root_url
       ESPN_CORE_API_ROOT_URL = var.espn_core_api_root_url
       ESPN_USER_AGENT        = var.espn_user_agent
-    }
+    })
   }
 
   logging_config {

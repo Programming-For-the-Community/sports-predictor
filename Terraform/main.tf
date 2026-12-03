@@ -4,8 +4,9 @@ terraform {
 
   required_providers {
     aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.84"
+      source = "hashicorp/aws"
+      # 6.53+ for API Gateway enhanced TLS security policies (api-gateway-domain.tf).
+      version = "~> 6.53"
     }
     # Used in iam-stepfunctions-orchestrator.tf as a short buffer for IAM/
     # CloudWatch-Logs-resource-policy propagation before the state machine
@@ -19,8 +20,7 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.6"
     }
-    # AgentCore Runtime and Memory (agentcore-assistant.tf): not in the
-    # hashicorp/aws 5.x provider.
+    # AgentCore Runtime and Memory (agentcore-assistant.tf).
     awscc = {
       source  = "hashicorp/awscc"
       version = "~> 1.109"

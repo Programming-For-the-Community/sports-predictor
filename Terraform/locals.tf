@@ -3,6 +3,12 @@
 # names from drifting apart, since IAM policies below reference these as
 # plain ARN strings rather than resource references.
 locals {
+  # Every Lambda's OpenSSL reads Source/library/http/openssl-pq.cnf, bundled
+  # with the library, which offers post-quantum TLS key exchange.
+  lambda_tls_environment = {
+    OPENSSL_CONF = "/var/task/library/http/openssl-pq.cnf"
+  }
+
   raw_bucket_name         = "${var.project}-raw-data-lake-${var.account_id}"
   model_artifacts_bucket  = "${var.project}-model-artifacts-${var.account_id}"
   frontend_bucket         = "${var.project}-frontend-${var.account_id}"

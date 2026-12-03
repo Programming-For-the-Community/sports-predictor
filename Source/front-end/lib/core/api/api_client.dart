@@ -10,6 +10,7 @@ import '../config/app_config.dart';
 import '../mobile/app_release.dart';
 import '../mobile/app_shell.dart';
 import 'api_exception.dart';
+import 'platform_http_client.dart';
 
 /// Thin GET-only wrapper (every route this app calls today is a GET) around
 /// the nfl-predict API. Sends the raw ID token as the Authorization header
@@ -17,7 +18,7 @@ import 'api_exception.dart';
 /// authorizer expects an ID token when a method has no authorization_scopes
 /// configured (true of every route here).
 class ApiClient {
-  ApiClient(this._ref, {http.Client? httpClient}) : _httpClient = httpClient ?? http.Client();
+  ApiClient(this._ref, {http.Client? httpClient}) : _httpClient = httpClient ?? platformHttpClient();
 
   // API Gateway's integration timeout for every route here is a hard 29s,
   // so 30s gives just enough margin to observe that timeout's own 504

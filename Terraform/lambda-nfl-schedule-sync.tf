@@ -47,7 +47,7 @@ resource "aws_lambda_function" "nfl_schedule_sync" {
   source_code_hash = data.archive_file.nfl_schedule_sync_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       # handler.py's depth_chart_cache.attach_depth_charts calls library.
       # aws.account.get_account_id() unconditionally (for S3's
       # ExpectedBucketOwner) -- missing here since this Lambda was first
@@ -59,7 +59,7 @@ resource "aws_lambda_function" "nfl_schedule_sync" {
       RAW_BUCKET_NAME   = aws_s3_bucket.raw_data_lake.bucket
       ESPN_API_ROOT_URL = var.espn_api_root_url
       ESPN_USER_AGENT   = var.espn_user_agent
-    }
+    })
   }
 
   logging_config {

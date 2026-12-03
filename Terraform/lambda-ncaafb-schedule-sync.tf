@@ -46,7 +46,7 @@ resource "aws_lambda_function" "ncaafb_schedule_sync" {
   source_code_hash = data.archive_file.ncaafb_schedule_sync_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       # handler.py's ncaafb_team_cache.attach_venue_indoor calls library.
       # aws.account.get_account_id() unconditionally (for S3's
       # ExpectedBucketOwner) -- missing here since this Lambda was first
@@ -59,7 +59,7 @@ resource "aws_lambda_function" "ncaafb_schedule_sync" {
       CFBD_API_ROOT_URL         = var.cfbd_api_root_url
       CFBD_API_KEY_SECRET_ARN   = var.third_party_api_key_secret_arn
       CFBD_API_KEY_SECRET_FIELD = "ncaa_fb_ingest_key"
-    }
+    })
   }
 
   logging_config {

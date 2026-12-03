@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../api/platform_http_client.dart';
 import '../config/app_config.dart';
 import 'cognito_srp.dart';
 
@@ -112,7 +113,7 @@ class CognitoNewPasswordRequired extends CognitoAuthResult {
 
 class CognitoAuthClient {
   CognitoAuthClient({http.Client? httpClient, CognitoSrp Function()? srpFactory, this.rotateRefreshTokens = false})
-      : _httpClient = httpClient ?? http.Client(),
+      : _httpClient = httpClient ?? platformHttpClient(),
         _srpFactory = srpFactory ?? (() => CognitoSrp(userPoolId: AppConfig.cognitoUserPoolId));
 
   /// True for the Android app's client (aws_cognito_user_pool_client.mobile),

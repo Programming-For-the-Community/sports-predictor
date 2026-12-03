@@ -35,7 +35,7 @@ resource "aws_lambda_function" "pga_predict" {
   memory_size = 3008
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       # Known at deploy time (secrets.AWS_ACCOUNT_ID -> TF_VAR_account_id) --
       # avoids get_account_id() (library/aws/account.py) needing to call
       # STS at runtime, which this VPC-attached Lambda has no route to
@@ -50,7 +50,7 @@ resource "aws_lambda_function" "pga_predict" {
       # library.storage.pga_season_stats' own source -- see
       # iam-lambda-inference.tf's ReadPgaSeasonStatsSnapshots statement.
       RAW_BUCKET_NAME = aws_s3_bucket.raw_data_lake.bucket
-    }
+    })
   }
 
   vpc_config {

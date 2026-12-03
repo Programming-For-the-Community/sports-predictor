@@ -53,7 +53,7 @@ resource "aws_lambda_function" "ncaambb_schedule_sync" {
   source_code_hash = data.archive_file.ncaambb_schedule_sync_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       AWS_ACCOUNT_ID    = var.account_id
       RAW_BUCKET_NAME   = aws_s3_bucket.raw_data_lake.bucket
       ESPN_API_ROOT_URL = var.espn_api_root_url
@@ -62,7 +62,7 @@ resource "aws_lambda_function" "ncaambb_schedule_sync" {
       # entity's metadata.conference (library.serving.common's generic
       # participant enrichment reads it from there).
       ENTITIES_TABLE_NAME = aws_dynamodb_table.entities.name
-    }
+    })
   }
 
   logging_config {

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../api/api_routes.dart';
+import '../api/platform_http_client.dart';
 import '../auth/auth_repository.dart' show appUnusedTooLong, markSessionRenewed;
 import '../auth/cognito_auth_client.dart';
 import '../auth/token_store.dart';
@@ -99,7 +100,7 @@ class BackgroundClients {
   final AppReleaseClient? releaseClient;
   final CognitoAuthClient? authClient;
 
-  http.Client get httpOrDefault => httpClient ?? http.Client();
+  http.Client get httpOrDefault => httpClient ?? platformHttpClient();
   AppReleaseClient get release => releaseClient ?? AppReleaseClient(httpClient: httpClient);
   CognitoAuthClient get auth => authClient ?? CognitoAuthClient(httpClient: httpClient, rotateRefreshTokens: true);
 }

@@ -59,7 +59,7 @@ resource "aws_lambda_function" "pga_normalize" {
   source_code_hash = data.archive_file.pga_normalize_placeholder.output_base64sha256
 
   environment {
-    variables = {
+    variables = merge(local.lambda_tls_environment, {
       AWS_ACCOUNT_ID      = var.account_id
       RAW_BUCKET_NAME     = aws_s3_bucket.raw_data_lake.bucket
       ENTITIES_TABLE_NAME = aws_dynamodb_table.entities.name
@@ -70,7 +70,7 @@ resource "aws_lambda_function" "pga_normalize" {
       # own header comment).
       PLAYER_GAME_STATS_TABLE_NAME = aws_dynamodb_table.player_game_stats.name
       TEAM_GAME_STATS_TABLE_NAME   = aws_dynamodb_table.team_game_stats.name
-    }
+    })
   }
 
   vpc_config {

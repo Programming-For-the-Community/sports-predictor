@@ -1,0 +1,10 @@
+# OpenSSL configuration for every Lambda (OPENSSL_CONF in Terraform's
+# local.lambda_tls_environment). It loads Amazon Linux's system settings,
+# then puts the hybrid post-quantum key exchange X25519MLKEM768 first, with
+# X25519 offered alongside it so servers without ML-KEM still connect in
+# one round trip. The rest of the list is the system DEFAULT policy's.
+
+.include /etc/pki/tls/openssl.cnf
+
+[ crypto_policy ]
+Groups = *X25519MLKEM768:*X25519:secp256r1:X448:secp521r1:secp384r1:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192

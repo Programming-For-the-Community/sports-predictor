@@ -34,7 +34,7 @@ resource "aws_lambda_function" "assistant_public_tools" {
   source_code_hash = data.archive_file.assistant_producer_placeholder.output_base64sha256
 
   environment {
-    variables = merge(local.assistant_tool_settings, {
+    variables = merge(local.lambda_tls_environment, local.assistant_tool_settings, {
       PREDICT_READ_FUNCTION_NAME = aws_lambda_function.predict_read.function_name
       SPORT_REGISTRY_TABLE_NAME  = aws_dynamodb_table.sport_registry.name
       RAW_DATA_BUCKET_NAME       = local.raw_bucket_name
@@ -76,7 +76,7 @@ resource "aws_lambda_function" "assistant_admin_tools" {
   source_code_hash = data.archive_file.assistant_producer_placeholder.output_base64sha256
 
   environment {
-    variables = merge(local.assistant_tool_settings, {
+    variables = merge(local.lambda_tls_environment, local.assistant_tool_settings, {
       AWS_ACCOUNT_ID              = var.account_id
       MODEL_ARTIFACTS_BUCKET_NAME = aws_s3_bucket.model_artifacts.bucket
       API_GATEWAY_NAME            = aws_api_gateway_rest_api.main.name

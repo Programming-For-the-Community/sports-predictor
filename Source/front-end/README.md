@@ -18,7 +18,7 @@ Or use the "Flutter: Run web (dev)" launch configuration in `.vscode/launch.json
 Android app (a connected device or emulator):
 
 ```
-flutter run --dart-define-from-file=config/dev.json --dart-define=ANDROID_APP=true
+flutter run --dart-define-from-file=config/dev.json --dart-define=ANDROID_APP=true --dart-define=cronetHttpNoPlay=true
 ```
 
 `ANDROID_APP=true` is what turns on the app-only behavior (`lib/core/mobile/app_shell.dart`):
