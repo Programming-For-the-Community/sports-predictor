@@ -198,7 +198,7 @@ jobs:
       sport: 'NBA'
       dockerfile_path: 'Source/aws-lambdas/nba/predict/Dockerfile'
       image_name: 'nba-predict'
-      image_version: '2.1.0'
+      image_version: '2.2.0'
       platform: 'linux/arm64'
 
   # Only ai_hosting is a real dependency here -- see app_deploy.yml's own

@@ -262,7 +262,7 @@ jobs:
       sport: 'NFL'
       dockerfile_path: 'Source/aws-lambdas/nfl/predict/Dockerfile'
       image_name: 'nfl-predict'
-      image_version: '2.1.0'
+      image_version: '2.2.0'
       # Matches the nfl-predict Lambda's arm64 architecture.
       platform: 'linux/arm64'
 

@@ -201,7 +201,7 @@ jobs:
       sport: 'F1'
       dockerfile_path: 'Source/aws-lambdas/f1/predict/Dockerfile'
       image_name: 'f1-predict'
-      image_version: '2.0.0'
+      image_version: '2.1.0'
       platform: 'linux/arm64'
 
   # Only ai_hosting is a real dependency here -- see app_deploy.yml's own

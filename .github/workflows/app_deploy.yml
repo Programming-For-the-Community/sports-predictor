@@ -687,7 +687,7 @@ jobs:
       sport: 'NFL'
       dockerfile_path: 'Source/aws-lambdas/nfl/predict/Dockerfile'
       image_name: 'nfl-predict'
-      image_version: '2.1.0'
+      image_version: '2.2.0'
       platform: 'linux/arm64'
 
   ncaafb_backfill_build:
@@ -736,7 +736,7 @@ jobs:
       sport: 'NCAAFB'
       dockerfile_path: 'Source/aws-lambdas/ncaafb/predict/Dockerfile'
       image_name: 'ncaafb-predict'
-      image_version: '2.1.0'
+      image_version: '2.2.0'
       platform: 'linux/arm64'
 
   nba_backfill_build:
@@ -773,7 +773,7 @@ jobs:
       sport: 'NBA'
       dockerfile_path: 'Source/aws-lambdas/nba/predict/Dockerfile'
       image_name: 'nba-predict'
-      image_version: '2.1.0'
+      image_version: '2.2.0'
       platform: 'linux/arm64'
 
   ncaambb_backfill_build:
@@ -822,7 +822,7 @@ jobs:
       sport: 'NCAA MBB'
       dockerfile_path: 'Source/aws-lambdas/ncaambb/predict/Dockerfile'
       image_name: 'ncaambb-predict'
-      image_version: '2.1.0'
+      image_version: '2.2.0'
       platform: 'linux/arm64'
 
   pga_backfill_build:
@@ -859,7 +859,7 @@ jobs:
       sport: 'PGA'
       dockerfile_path: 'Source/aws-lambdas/pga/predict/Dockerfile'
       image_name: 'pga-predict'
-      image_version: '2.0.0'
+      image_version: '2.1.0'
       platform: 'linux/arm64'
 
   f1_backfill_build:
@@ -907,7 +907,7 @@ jobs:
       sport: 'NHL'
       dockerfile_path: 'Source/aws-lambdas/nhl/predict/Dockerfile'
       image_name: 'nhl-predict'
-      image_version: '1.1.0'
+      image_version: '1.2.0'
       platform: 'linux/arm64'
 
   # Pushes assistant-agent-latest; creating an AgentCore runtime checks its
@@ -947,7 +947,7 @@ jobs:
       sport: 'F1'
       dockerfile_path: 'Source/aws-lambdas/f1/predict/Dockerfile'
       image_name: 'f1-predict'
-      image_version: '2.0.0'
+      image_version: '2.1.0'
       platform: 'linux/arm64'
 
   # --- Infra: applies once every sport's predict-Lambda image is pushed ---

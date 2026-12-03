@@ -214,7 +214,7 @@ jobs:
       sport: 'NCAAFB'
       dockerfile_path: 'Source/aws-lambdas/ncaafb/predict/Dockerfile'
       image_name: 'ncaafb-predict'
-      image_version: '2.1.0'
+      image_version: '2.2.0'
       platform: 'linux/arm64'
 
   # Only ai_hosting is a real dependency here -- see app_deploy.yml's own

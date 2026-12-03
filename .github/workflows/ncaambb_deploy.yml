@@ -228,7 +228,7 @@ jobs:
       sport: 'NCAA MBB'
       dockerfile_path: 'Source/aws-lambdas/ncaambb/predict/Dockerfile'
       image_name: 'ncaambb-predict'
-      image_version: '2.1.0'
+      image_version: '2.2.0'
       platform: 'linux/arm64'
 
   # Only ai_hosting is a real dependency here -- see app_deploy.yml's own
