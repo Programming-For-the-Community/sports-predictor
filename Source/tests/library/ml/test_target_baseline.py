@@ -30,30 +30,52 @@ class TestFit:
 
 
 class TestColumnLinear:
-    def _course(self, n=60):
-        course = np.linspace(-3, 1, n)
-        return pd.DataFrame({"course": course, "other": np.zeros(n)}), pd.Series(0.9 * course + 0.2)
-
-    def test_recovers_the_line_and_the_fill_value(self):
-        baseline = target_baseline.fit_column_linear(*self._course(), "course")
-
-        assert baseline["kind"] == "column_linear"
-        assert baseline["column"] == "course"
-        assert baseline["slope"] == pytest.approx(0.9)
-        assert baseline["intercept"] == pytest.approx(0.2)
-        assert baseline["fill"] == pytest.approx(-1.0)
-
-    def test_no_column_or_too_few_known_rows_gives_no_baseline(self):
-        X, y = self._course()
-
-        assert target_baseline.fit_column_linear(X, y, "missing") is None
-        assert target_baseline.fit_column_linear(X.head(10), y.head(10), "course") is None
-
     def test_a_row_missing_the_column_uses_the_fill_value(self):
         X = pd.DataFrame({"course": [-2.0, np.nan]})
         baseline = {"kind": "column_linear", "column": "course", "slope": 1.0, "intercept": 0.5, "fill": -1.0}
 
         assert list(target_baseline.apply(baseline, X)) == pytest.approx([-1.5, -0.5])
+
+
+class TestColumnsLinear:
+    def _course_and_skill(self, n=60):
+        course = np.linspace(-3, 1, n)
+        skill = np.sin(np.arange(n))
+        X = pd.DataFrame({"course": course, "skill": skill, "other": np.zeros(n)})
+        return X, pd.Series(0.9 * course + 0.6 * skill + 0.2)
+
+    def test_recovers_every_slope_the_intercept_and_fill_values(self):
+        X, y = self._course_and_skill()
+        baseline = target_baseline.fit_columns_linear(X, y, ["course", "skill"])
+
+        assert baseline["kind"] == "columns_linear"
+        assert baseline["columns"] == ["course", "skill"]
+        assert baseline["slopes"] == pytest.approx([0.9, 0.6])
+        assert baseline["intercept"] == pytest.approx(0.2)
+        assert baseline["fills"] == pytest.approx([X["course"].mean(), X["skill"].mean()])
+
+    def test_fits_only_on_rows_with_every_column_and_skips_absent_columns(self):
+        X, y = self._course_and_skill()
+        X.loc[:9, "skill"] = np.nan
+        baseline = target_baseline.fit_columns_linear(X, y, ["course", "skill", "absent"])
+
+        assert baseline["columns"] == ["course", "skill"]
+        assert baseline["slopes"] == pytest.approx([0.9, 0.6])
+
+    def test_no_columns_or_too_few_complete_rows_gives_no_baseline(self):
+        X, y = self._course_and_skill()
+
+        assert target_baseline.fit_columns_linear(X, y, ["missing"]) is None
+        assert target_baseline.fit_columns_linear(X.head(10), y.head(10), ["course"]) is None
+
+    def test_missing_values_use_each_columns_fill(self):
+        X = pd.DataFrame({"course": [-2.0, np.nan], "skill": [np.nan, 1.0]})
+        baseline = {
+            "kind": "columns_linear", "columns": ["course", "skill"], "slopes": [1.0, 2.0],
+            "intercept": 0.5, "fills": [-1.0, 0.25],
+        }
+
+        assert list(target_baseline.apply(baseline, X)) == pytest.approx([-2.0 + 0.5 + 0.5, -1.0 + 2.0 + 0.5])
 
 
 class TestApply:

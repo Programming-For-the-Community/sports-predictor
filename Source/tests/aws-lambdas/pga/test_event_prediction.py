@@ -96,6 +96,24 @@ class TestFieldProjectedScoreToPar:
 
         assert scored["value"] == -2.0
 
+    def test_holes_already_played_replace_their_share_of_the_remaining_projection(self):
+        scored = {"value": -4.0, "model_version": 3}
+        golfer_row = {"score_to_par_this_week_so_far": -6, "rounds_completed_this_week": 2}
+
+        # 2 rounds left at -2 each; 9 holes of round 3 played at -3 replace -1.
+        result = event_prediction._field_projected_score_to_par(scored, golfer_row, partial=(-3, 9))
+
+        assert result["value"] == pytest.approx(-6 - 4 - 3 + 1)
+
+    def test_a_golfer_out_mid_round_keeps_the_strokes_they_played(self):
+        scored = {"value": -4.0, "model_version": 3}
+
+        result = event_prediction._field_projected_score_to_par(
+            scored, {"score_to_par_this_week_so_far": 1}, rounds_left=False, partial=(2, 5),
+        )
+
+        assert result["value"] == 3
+
 
 class TestPredictFieldEvent:
     def test_scores_every_model_for_every_golfer(self):
@@ -283,6 +301,26 @@ class TestPredictFieldEvent:
         rounds = result["field"][0]["predictions"]["rounds"]
         assert rounds["round_1"] == {"value": -1.5, "model_version": 2}
         assert rounds["round_2"] == {"value": 0.5, "model_version": 1}  # freshly scored, untouched by the backfill
+
+    def test_a_round_the_field_has_begun_keeps_its_locked_forecast_for_a_golfer_yet_to_tee_off(self):
+        storage, s3, predictions_table = MagicMock(), MagicMock(), MagicMock()
+        storage.get_entity.return_value = None
+        predictions_table.query.return_value = [
+            {"event_key": "SPORT#PGA#EVENT#999", "model_key": "MODEL#round-2#v2#GOLFER#1", "predicted_value": {"value": -1.0}},
+        ]
+        built = _built_field_features(status="in_progress", result={
+            "status": "in_progress", "thru": 18, "rounds": [{"round": 1, "score_to_par": -4}],
+        })
+        built["golfer_rows"]["1"]["rounds"] = {3: {"f": 3}}
+        built["event"]["participants"].append({"entity_id": "2", "result": {
+            "status": "in_progress", "thru": 4, "rounds": [{"round": 1, "score_to_par": 0}, {"round": 2, "score_to_par": -1}],
+        }})
+        with patch.object(event_prediction.live_features, "build_live_field_features", return_value=built),              patch.object(event_prediction.model_loader, "load_current_model", return_value=(MagicMock(), {"version": 1})),              patch.object(event_prediction.model_loader, "predict", return_value=0.5):
+            result = event_prediction.predict_field_event(storage, s3, predictions_table, "999")
+
+        rounds = result["field"][0]["predictions"]["rounds"]
+        assert rounds["round_2"] == {"value": -1.0, "model_version": 2}
+        assert rounds["round_3"] == {"value": 0.5, "model_version": 1}
 
     def test_skips_the_historical_query_entirely_when_no_round_has_been_played_yet(self):
         storage, s3, predictions_table = MagicMock(), MagicMock(), MagicMock()
@@ -519,7 +557,8 @@ class TestComputeAndCacheEvent:
              patch.object(event_prediction.prediction_cache, "clear_in_progress"):
             event_prediction.compute_and_cache_event(storage, s3, predictions_table, "999")
 
-        assert mock_put.call_args.args[-1] == 2  # extra_fingerprint is the last positional arg
+        # extra_fingerprint is the last positional arg: 2 rounds started + 2 finished.
+        assert mock_put.call_args.args[-1] == 4
 
     def test_cup_events_use_the_cup_model_versions_map(self):
         storage, s3, predictions_table = MagicMock(), MagicMock(), MagicMock()

@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from boto3.dynamodb.conditions import Key
 
 import live_features
+from library.features.pga import TOURNAMENT_ROUNDS
+from library.features.pga_form import ROUND_HOLES, partial_round
 from library.schema.keys import event_key as build_event_key
 from library.serving import event_prediction_common as common
 from library.serving import model_loader
@@ -33,9 +35,12 @@ SPORT = "pga"
 # Matches a round model's model_key (MODEL#round-2#v3#GOLFER#1085).
 # Captures the version since predicted_value itself doesn't store it.
 _ROUND_MODEL_KEY_RE = re.compile(r"^MODEL#round-([1-4])#v(\d+)#GOLFER#(.+)$")
-# The same row inside the event's start-of-tournament snapshot
-# (SNAPSHOT#final_pregame#MODEL#round-2#v3#GOLFER#1085) -- see snapshot_event.
-_ROUND_SNAPSHOT_KEY_RE = re.compile(r"^SNAPSHOT#final_pregame#MODEL#round-([1-4])#v(\d+)#GOLFER#(.+)$")
+# The same row inside a snapshot: the start-of-tournament one
+# (SNAPSHOT#final_pregame#...) or a round's pre-round one
+# (SNAPSHOT#pre_round_2#...) -- see snapshot_event/snapshot_round.
+_ROUND_SNAPSHOT_KEY_RE = re.compile(
+    r"^SNAPSHOT#(final_pregame|pre_round_[1-4])#MODEL#round-([1-4])#v(\d+)#GOLFER#(.+)$"
+)
 
 
 def _score(
@@ -46,14 +51,25 @@ def _score(
     )
 
 
-def _field_projected_score_to_par(scored: dict, golfer_row: dict, rounds_left: bool = True) -> dict:
-    """The model outputs a REMAINING-score-to-par (see build_golfer_event_
-    features' docstring). Adds the golfer's real score_to_par_this_week_
-    so_far (0 pre-tournament) to get the projected FINAL score; a golfer
-    with no rounds left (cut, withdrawn, done) keeps exactly that score.
-    Does not change what _score already recorded to predictions_table."""
+def _field_projected_score_to_par(
+    scored: dict, golfer_row: dict, rounds_left: bool = True, partial: tuple[float, float] | None = None,
+) -> dict:
+    """The model outputs a REMAINING-score-to-par over the rounds not yet
+    finished (see build_golfer_event_features' docstring). Adds the golfer's
+    finished-round score_to_par_this_week_so_far (0 pre-tournament) to get
+    the projected FINAL score; a golfer with no rounds left (cut, withdrawn,
+    done) keeps their real score. For a golfer part-way through a round
+    (partial = (score to par, holes played)), the holes already played
+    replace their share of an even split of the remaining projection. Does
+    not change what _score already recorded to predictions_table."""
     score_so_far = golfer_row.get("score_to_par_this_week_so_far") or 0
-    return {**scored, "value": (scored["value"] if rounds_left else 0) + score_so_far}
+    partial_score, holes = partial if partial is not None else (0, 0)
+    if not rounds_left:
+        return {**scored, "value": score_so_far + partial_score}
+    remaining = scored["value"]
+    rounds_to_play = max(TOURNAMENT_ROUNDS - (golfer_row.get("rounds_completed_this_week") or 0), 1)
+    played_share = remaining / rounds_to_play * holes / ROUND_HOLES
+    return {**scored, "value": score_so_far + remaining + partial_score - played_share}
 
 
 def _golfer_name(storage, entity_id: str) -> dict:
@@ -89,33 +105,40 @@ def _actual_golfer_result(participant: dict) -> dict | None:
 
 def _historical_round_predictions(predictions_table, event_key_value: str) -> dict[str, dict[int, dict]]:
     """{entity_id: {round_number: {"value":..., "model_version":...}}} --
-    each round's forecast, for showing next to its actual once the round has
-    been played (a played round is never re-scored).
+    each round's locked forecast, for a round that has begun (and is never
+    re-scored again).
 
-    The start-of-tournament snapshot wins when it exists: it was written
-    before any round was played and is never replaced, so every round's
-    forecast is the one the model made up front. Otherwise the live row the
-    last on-demand compute left -- which only exists if someone happened to
-    load the event before that round finished. One Query per event, filtered
+    In order of preference: the round's own pre-round snapshot (taken an hour
+    before that day's first tee time); the live row, the last forecast made
+    before the round began (the newest model version's when several left
+    one); the start-of-tournament snapshot. One Query per event, filtered
     client-side."""
+    pre_round: dict[str, dict[int, dict]] = defaultdict(dict)
     live: dict[str, dict[int, dict]] = defaultdict(dict)
-    frozen: dict[str, dict[int, dict]] = defaultdict(dict)
+    pregame: dict[str, dict[int, dict]] = defaultdict(dict)
     for row in predictions_table.query(Key("event_key").eq(event_key_value)):
         snapshot_match = _ROUND_SNAPSHOT_KEY_RE.match(row["model_key"])
         if snapshot_match is not None:
-            round_number, version, entity_id = int(snapshot_match.group(1)), int(snapshot_match.group(2)), snapshot_match.group(3)
-            frozen[entity_id][round_number] = {"value": row["predicted_value"]["value"], "model_version": version}
+            label, round_number = snapshot_match.group(1), int(snapshot_match.group(2))
+            version, entity_id = int(snapshot_match.group(3)), snapshot_match.group(4)
+            value = {"value": row["predicted_value"]["value"], "model_version": version}
+            if label == snapshots.FINAL_PREGAME:
+                pregame[entity_id][round_number] = value
+            elif label == snapshots.pre_round_label(round_number):
+                pre_round[entity_id][round_number] = value
             continue
         match = _ROUND_MODEL_KEY_RE.match(row["model_key"])
         if match is None:
             continue
         round_number, model_version, entity_id = int(match.group(1)), int(match.group(2)), match.group(3)
-        # Same {"value", "model_version"} shape as _score's return value.
-        live[entity_id][round_number] = {"value": row["predicted_value"]["value"], "model_version": model_version}
+        current = live[entity_id].get(round_number)
+        if current is None or model_version > current["model_version"]:
+            # Same {"value", "model_version"} shape as _score's return value.
+            live[entity_id][round_number] = {"value": row["predicted_value"]["value"], "model_version": model_version}
 
     merged: dict[str, dict[int, dict]] = defaultdict(dict)
-    for entity_id in {*live, *frozen}:
-        merged[entity_id] = {**live.get(entity_id, {}), **frozen.get(entity_id, {})}
+    for entity_id in {*pre_round, *live, *pregame}:
+        merged[entity_id] = {**pregame.get(entity_id, {}), **live.get(entity_id, {}), **pre_round.get(entity_id, {})}
     return merged
 
 
@@ -133,7 +156,7 @@ def _field_sort_key(entry: dict):
 
 def _golfer_event_predictions(
     model_cache: dict, s3, predictions_table, event_key_value: str, entity_id: str, golfer_row: dict,
-    rounds_left: bool = True,
+    rounds_left: bool = True, partial: tuple[float, float] | None = None,
 ) -> dict:
     """This golfer's own FIELD_EVENT_MODELS predictions (projected score,
     top-10/top-5 probabilities, etc.) -- a model with no promoted version
@@ -143,21 +166,20 @@ def _golfer_event_predictions(
         scored = _score(model_cache, s3, predictions_table, event_key_value, model_name, golfer_row, f"GOLFER#{entity_id}")
         if scored is not None:
             if key == "projected_score_to_par":
-                scored = _field_projected_score_to_par(scored, golfer_row, rounds_left)
+                scored = _field_projected_score_to_par(scored, golfer_row, rounds_left, partial)
             predictions[key] = scored
     return predictions
 
 
 def _golfer_round_predictions(
     model_cache: dict, s3, predictions_table, event_key_value: str, entity_id: str, round_rows: dict[int, dict],
-    participant: dict | None, historical_rounds: dict[str, dict[int, dict]],
+    participant: dict | None, historical_rounds: dict[str, dict[int, dict]], field_started: set[int] = frozenset(),
 ) -> dict:
-    """This golfer's own round-by-round predictions, keyed "round_N" --
-    an unplayed round gets this event's own live pre-round forecast, a
-    played round is backfilled from historical_rounds (its own pre-round
-    forecast, recovered from the audit trail since a played round is
-    never re-scored again) so the ROUND 1-4 breakdown can show it next to
-    the real actual."""
+    """This golfer's own round-by-round predictions, keyed "round_N" -- a
+    round nobody has begun gets a fresh forecast; a round the golfer has
+    played, or one the field has begun while the golfer still has golf to
+    play, keeps its locked forecast from historical_rounds so the ROUND 1-4
+    breakdown can show it next to the real actual."""
     round_predictions = {}
     for round_number, round_row in round_rows.items():
         scored = _score(
@@ -166,8 +188,10 @@ def _golfer_round_predictions(
         if scored is not None:
             round_predictions[f"round_{round_number}"] = scored
 
-    played_rounds = {r["round"] for r in ((participant or {}).get("result") or {}).get("rounds", [])}
-    for round_number in played_rounds:
+    locked_rounds = {r["round"] for r in ((participant or {}).get("result") or {}).get("rounds", [])}
+    if participant is not None and live_features.has_rounds_left(participant):
+        locked_rounds |= set(field_started)
+    for round_number in locked_rounds:
         historical = historical_rounds.get(entity_id, {}).get(round_number)
         if historical is not None:
             round_predictions.setdefault(f"round_{round_number}", historical)
@@ -176,14 +200,16 @@ def _golfer_round_predictions(
 
 def _build_field_entry(
     storage, model_cache: dict, s3, predictions_table, event_key_value: str, entity_id: str, rows: dict,
-    participant: dict | None, historical_rounds: dict[str, dict[int, dict]],
+    participant: dict | None, historical_rounds: dict[str, dict[int, dict]], field_started: set[int] = frozenset(),
 ) -> dict:
-    rounds_left = participant is None or bool(live_features.applicable_rounds(participant))
+    rounds_left = participant is None or live_features.has_rounds_left(participant)
+    partial = partial_round((participant or {}).get("result"))
     predictions = _golfer_event_predictions(
-        model_cache, s3, predictions_table, event_key_value, entity_id, rows["golfer"], rounds_left,
+        model_cache, s3, predictions_table, event_key_value, entity_id, rows["golfer"], rounds_left, partial,
     )
     round_predictions = _golfer_round_predictions(
         model_cache, s3, predictions_table, event_key_value, entity_id, rows["rounds"], participant, historical_rounds,
+        field_started,
     )
     if round_predictions:
         predictions["rounds"] = round_predictions
@@ -205,13 +231,13 @@ def predict_field_event(storage, s3, predictions_table, event_id: str) -> dict:
     status = event.get("status")
     participants_by_id = {p["entity_id"]: p for p in event.get("participants", [])}
     # Skip the backfill query entirely pre-tournament (nothing to backfill).
-    any_round_played = any((p.get("result") or {}).get("rounds") for p in participants_by_id.values())
-    historical_rounds = _historical_round_predictions(predictions_table, event_key_value) if any_round_played else {}
+    field_started = live_features.started_rounds(list(participants_by_id.values()))
+    historical_rounds = _historical_round_predictions(predictions_table, event_key_value) if field_started else {}
 
     field = [
         _build_field_entry(
             storage, model_cache, s3, predictions_table, event_key_value, entity_id, rows,
-            participants_by_id.get(entity_id), historical_rounds,
+            participants_by_id.get(entity_id), historical_rounds, field_started,
         )
         for entity_id, rows in built["golfer_rows"].items()
     ]
@@ -343,6 +369,26 @@ def snapshot_event(storage, s3, predictions_table, event_id: str) -> int:
     return snapshots.snapshot_event_predictions(
         predictions_table, event_key_value, snapshots.FINAL_PREGAME, started, overwrite=False,
     )
+
+
+def snapshot_round(storage, s3, predictions_table, event_id: str, round_number: int) -> int:
+    """A round's pre-round snapshot, taken an hour before that day's first
+    tee time: a fresh compute, frozen under the round's own label (first write
+    wins) as the forecast that round is locked to. Does nothing for a
+    match-play/cup event, once anyone has begun the round, or when the round
+    already has its snapshot. Returns rows written."""
+    event_key_value = build_event_key(SPORT, event_id)
+    event = storage.get_event(event_key_value)
+    if event is None or event.get("event_type") != "field":
+        return 0
+    label = snapshots.pre_round_label(round_number)
+    if round_number in live_features.started_rounds(event.get("participants", [])):
+        return 0
+    if snapshots.has_snapshot(predictions_table, event_key_value, label):
+        return 0
+    started = datetime.now(timezone.utc).isoformat()
+    compute_and_cache_event(storage, s3, predictions_table, event_id)
+    return snapshots.snapshot_event_predictions(predictions_table, event_key_value, label, started, overwrite=False)
 
 
 def compute_and_cache_event(storage, s3, predictions_table, event_id: str) -> None:

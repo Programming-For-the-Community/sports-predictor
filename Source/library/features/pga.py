@@ -28,7 +28,7 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def _field_round_averages(event: dict) -> dict[int, float]:
+def field_round_averages(event: dict) -> dict[int, float]:
     """Round number -> the field's average score to par in that round."""
     by_round: dict[int, list[float]] = {}
     for participant in event.get("participants", []):
@@ -42,7 +42,7 @@ def _field_round_averages(event: dict) -> dict[int, float]:
 def field_results(event: dict) -> dict[str, dict]:
     """entity_id -> that golfer's result, each round carrying the field's
     average score to par for that round as field_avg_score_to_par."""
-    averages = _field_round_averages(event)
+    averages = field_round_averages(event)
     results = {}
     for participant in event.get("participants", []):
         result = participant.get("result") or {}
@@ -71,7 +71,7 @@ def course_scoring_average(past_course_events: list[dict], round_number: int | N
     numbered round_number when given."""
     averages = []
     for event in past_course_events:
-        by_round = _field_round_averages(event)
+        by_round = field_round_averages(event)
         averages.extend(v for n, v in by_round.items() if round_number is None or n == round_number)
     return _mean(averages)
 
@@ -163,6 +163,7 @@ def build_golfer_event_features(
     season_stats: dict[str, float | None] | None = None,
     rounds_so_far: list[dict] | None = None,
     course_field_avg_per_round: float | None = None,
+    context: dict | None = None,
 ) -> dict:
     """One training row: this golfer's rolling form (from prior_results)
     plus this event's field-strength context (purse, is_major,
@@ -183,7 +184,8 @@ def build_golfer_event_features(
     course_*/season_* column as an explicit missing value, rather than a
     row whose column set differs from every other row's. rounds_so_far
     similarly defaults to None. course_field_avg_per_round is
-    course_scoring_average over this course's past events."""
+    course_scoring_average over this course's past events. context holds
+    library.features.pga_form.golfer_context's skill and this-week columns."""
     result = participant.get("result") or {}
     finish_position = _as_number(result.get("finish_position"))
     progress = in_tournament_progress_features(rounds_so_far)
@@ -220,6 +222,7 @@ def build_golfer_event_features(
         column_name: _as_number((season_stats or {}).get(raw_category))
         for raw_category, column_name in SEASON_STAT_CATEGORIES.items()
     })
+    row.update(context or {})
     return row
 
 
@@ -247,6 +250,8 @@ def build_round_event_features(
     prior_same_round_results: list[dict],
     window: int = DEFAULT_ROLLING_WINDOW,
     course_field_avg_round_score_to_par: float | None = None,
+    course_results: list[dict] | None = None,
+    context: dict | None = None,
 ) -> dict:
     """One row per (golfer, tournament, round actually played) -- finer
     grain than build_golfer_event_features' one-row-per-tournament.
@@ -260,10 +265,11 @@ def build_round_event_features(
     prior_overall_results feeds the golfer's usual tournament-level
     rolling averages (rolling_golfer_averages, `overall_`-prefixed);
     prior_same_round_results feeds their round-number-specific history
-    (rolling_round_averages, `same_round_`-prefixed). No course-fit or
-    season-stats block here, unlike build_golfer_event_features;
+    (rolling_round_averages, `same_round_`-prefixed). course_results is
+    this golfer's past results at this course, most recent first.
     course_field_avg_round_score_to_par is course_scoring_average for this
-    round number over the course's past events."""
+    round number over the course's past events. context holds
+    library.features.pga_form.round_context's skill and this-week columns."""
     row = {
         "event_key": event["event_key"],
         "entity_id": participant["entity_id"],
@@ -277,6 +283,10 @@ def build_round_event_features(
     }
     row.update({f"overall_{key}": value for key, value in rolling_golfer_averages(prior_overall_results, window).items()})
     row.update({f"same_round_{key}": value for key, value in rolling_round_averages(prior_same_round_results, window).items()})
+    course = rolling_golfer_averages(course_results or [], DEFAULT_COURSE_HISTORY_WINDOW)
+    row["course_avg_strokes_vs_field"] = course["avg_strokes_vs_field"]
+    row["course_events_played"] = course["events_played"]
+    row.update(context or {})
     return row
 
 

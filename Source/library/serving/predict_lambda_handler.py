@@ -33,6 +33,9 @@ dedup passes both used after finding the equivalent pitfall in each.
 SnapshotPrediction ({"detail-type": "SnapshotPrediction", "event_id": ...}) is
 handled only when a sport passes snapshot_event_fn: one fresh compute, then a
 copy of what it recorded to the event's immutable pre-kickoff snapshot.
+RoundSnapshotPrediction ({..., "event_id": ..., "round": N}) is the same for
+one round of a golf tournament, handled only when a sport passes
+snapshot_round_fn.
 
 The two sport "shapes" for ComputeAndCachePrediction, preserved exactly:
   - nfl/nba/ncaafb/ncaambb (has_player_prop_route=True): ANY
@@ -60,7 +63,7 @@ def _scheduled_projection(event: dict, run_scheduled_fn, postseason_active_fn, l
 
 def make_lambda_handler(
     *, warmup_fn, run_scheduled_fn, compute_and_cache_event_fn, logger,
-    compute_and_cache_player_prop_fn=None, snapshot_event_fn=None, postseason_active_fn=None,
+    compute_and_cache_player_prop_fn=None, snapshot_event_fn=None, postseason_active_fn=None, snapshot_round_fn=None,
 ):
     def lambda_handler(event, context):
         # EventBridge Scheduler warmup ping -- keeps a container past its
@@ -74,6 +77,8 @@ def make_lambda_handler(
         # sports that pass snapshot_event_fn take part.
         if event.get("detail-type") == "SnapshotPrediction" and snapshot_event_fn is not None:
             return {"status": "ok", "snapshotted": snapshot_event_fn(event["event_id"])}
+        if event.get("detail-type") == "RoundSnapshotPrediction" and snapshot_round_fn is not None:
+            return {"status": "ok", "snapshotted": snapshot_round_fn(event["event_id"], int(event["round"]))}
 
         if compute_and_cache_player_prop_fn is not None:
             if event.get("detail-type") == "ComputeAndCachePrediction":
@@ -95,14 +100,18 @@ def make_lambda_handler(
 
 def make_event_prediction_lambda_handler(
     *, resources, event_prediction, run_scheduled_fn, logger, player_props: bool, extra_warmups=(),
-    postseason_active_fn=None,
+    postseason_active_fn=None, round_snapshots: bool = False,
 ):
     """make_lambda_handler wired to a sport's own event_prediction module,
     each entry point called with `resources.all()` (storage, model bucket,
     predictions table) ahead of its own arguments. `resources` is the
     handler's library.aws.serving_resources.ServingResources;
     `extra_warmups` are any further singleton getters the warmup ping
-    should create."""
+    should create. `round_snapshots` wires event_prediction.snapshot_round to
+    RoundSnapshotPrediction."""
+
+    def snapshot_round(event_id, round_number):
+        return event_prediction.snapshot_round(*resources.all(), event_id, round_number)
 
     def compute_and_cache_player_prop(event_id, entity_id, stat):
         return event_prediction.compute_and_cache_player_prop(*resources.all(), event_id, entity_id, stat)
@@ -116,5 +125,6 @@ def make_event_prediction_lambda_handler(
         compute_and_cache_player_prop_fn=compute_and_cache_player_prop if player_props else None,
         snapshot_event_fn=lambda event_id: event_prediction.snapshot_event(*resources.all(), event_id),
         postseason_active_fn=postseason_active_fn,
+        snapshot_round_fn=snapshot_round if round_snapshots else None,
         logger=logger,
     )

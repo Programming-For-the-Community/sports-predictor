@@ -44,6 +44,12 @@ the daily ingest and normalize have landed the latest results -- for F1 that
 includes qualifying). PGA gets a second chance the day before (Wednesday);
 F1 snapshots on race day only, since the grid is not known until qualifying.
 The event's snapshot existing is what ends the attempts.
+
+A sport with `round_snapshot_lead` (PGA) also gets a PRE-ROUND snapshot for
+every round: once the event's `next_tee_time` (the day's first tee time) is
+within that lead, the predict Lambda is invoked with RoundSnapshotPrediction
+for the next round nobody has begun, and freezes a fresh compute under that
+round's own label. The round's snapshot existing ends the attempts.
 """
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -62,6 +68,8 @@ RETRY_AFTER = timedelta(minutes=7)
 REFRESH_MARKER = "SNAPSHOT_STATE#refresh"
 SNAPSHOT_MARKER = "SNAPSHOT_STATE#snapshot"
 START_MARKER = "SNAPSHOT_STATE#event_start"
+ROUND_MARKER_PREFIX = "SNAPSHOT_STATE#"
+TOURNAMENT_ROUNDS = 4
 LOCK_MARKER = "SNAPSHOT_STATE#odds_lock"
 
 
@@ -90,6 +98,11 @@ class SportSchedule:
     snapshot_delay: timedelta = timedelta(0)
     # Locks each game's betting line in the last SNAPSHOT_LEAD before kickoff.
     locks_odds: bool = False
+    # Pre-round snapshot this long before the event's next_tee_time.
+    round_snapshot_lead: timedelta | None = None
+    # How many days back from today an event's own date can be and still be
+    # running (a golf tournament is dated by its first day).
+    lookback_days: int = 1
 
 
 SPORT_SCHEDULES = {
@@ -97,7 +110,10 @@ SPORT_SCHEDULES = {
     "ncaafb": SportSchedule(None, locks_odds=True),
     "nba": SportSchedule(_date_ingest_payload, locks_odds=True),
     "ncaambb": SportSchedule(_date_ingest_payload, locks_odds=True),
-    "pga": SportSchedule(None, event_start_snapshot_utc_hour=11, days_before_start=1, event_types=frozenset({"field"})),
+    "pga": SportSchedule(
+        None, event_start_snapshot_utc_hour=11, days_before_start=1, event_types=frozenset({"field"}),
+        round_snapshot_lead=timedelta(hours=1), lookback_days=5,
+    ),
     "f1": SportSchedule(None, event_start_snapshot_utc_hour=11, event_types=frozenset({"field", "sprint"})),
     "nhl": SportSchedule(_date_ingest_payload, snapshot_delay=REFRESH_LEAD, locks_odds=True),
 }
@@ -122,10 +138,13 @@ def _claim(predictions_table, event_key: str, marker: str, now: datetime, retry_
 
 
 def upcoming_events(events_table, sport: str, now: datetime) -> list[dict]:
-    """Scheduled events dated yesterday..tomorrow (US Eastern, the calendar
-    event_date uses) -- wide enough to cover any kickoff in the next hour
-    without reading a sport's whole schedule (NCAAMBB has thousands)."""
-    start, end = (us_eastern_date(now + timedelta(days=offset)) for offset in (-1, 1))
+    """Scheduled events dated from the sport's lookback_days ago (yesterday by
+    default) to tomorrow, US Eastern (the calendar event_date uses) -- wide
+    enough to cover any kickoff or tee time in the next hour without reading
+    a sport's whole schedule (NCAAMBB has thousands)."""
+    schedule = SPORT_SCHEDULES.get(sport)
+    lookback = schedule.lookback_days if schedule is not None else 1
+    start, end = (us_eastern_date(now + timedelta(days=offset)) for offset in (-lookback, 1))
     return events_table.query(
         Key("sport_status").eq(f"{sport}#scheduled") & Key("event_date").between(start, end),
         index_name="sport-status-index",
@@ -144,6 +163,34 @@ def _event_start_snapshot_due(event: dict, now: datetime, schedule: SportSchedul
     if snapshots.has_snapshot(predictions_table, event["event_key"]):
         return False
     return _claim(predictions_table, event["event_key"], START_MARKER, now, RETRY_AFTER)
+
+
+def next_round(event: dict) -> int | None:
+    """The first round no golfer in the field has begun, or None after
+    round 4."""
+    started = {
+        r.get("round") for p in event.get("participants") or [] for r in ((p.get("result") or {}).get("rounds") or [])
+    }
+    upcoming = max((n for n in started if isinstance(n, int)), default=0) + 1
+    return upcoming if upcoming <= TOURNAMENT_ROUNDS else None
+
+
+def _pre_round_due(event: dict, now: datetime, schedule: SportSchedule, predictions_table) -> int | None:
+    """The round to snapshot (its attempt claimed) when the event's next tee
+    time is within round_snapshot_lead and that round has no snapshot yet."""
+    tee_raw = event.get("next_tee_time")
+    if schedule.round_snapshot_lead is None or event.get("event_type") not in schedule.event_types or not tee_raw:
+        return None
+    if not timedelta(0) < _parse_time(tee_raw) - now <= schedule.round_snapshot_lead:
+        return None
+    round_number = next_round(event)
+    if round_number is None:
+        return None
+    label = snapshots.pre_round_label(round_number)
+    if snapshots.has_snapshot(predictions_table, event["event_key"], label):
+        return None
+    claimed = _claim(predictions_table, event["event_key"], f"{ROUND_MARKER_PREFIX}{label}", now, RETRY_AFTER)
+    return round_number if claimed else None
 
 
 _SNAPSHOT = "snapshot"
@@ -191,22 +238,33 @@ def _event_action(event: dict, now: datetime, schedule: SportSchedule, predictio
     return _kickoff_action(event, now, schedule, predictions_table)
 
 
-def _plan(events: list[dict], now: datetime, schedule: SportSchedule, predictions_table) -> tuple[list[dict], list[dict], list[str]]:
-    """What one sport's events need this tick: (distinct ingest refresh
-    payloads, events to snapshot, event ids whose odds to lock)."""
+@dataclass
+class _Plan:
+    refresh_payloads: list[dict]
+    snapshot_events: list[dict]
+    lock_ids: list[str]
+    # (event_id, round number) pairs to take a pre-round snapshot of.
+    round_snapshots: list[tuple[str, int]]
+
+
+def _plan(events: list[dict], now: datetime, schedule: SportSchedule, predictions_table) -> _Plan:
+    """What one sport's events need this tick."""
     refresh_payloads: dict[tuple, dict] = {}
     snapshot_events: list[dict] = []
     lock_ids: list[str] = []
+    round_snapshots: list[tuple[str, int]] = []
     for event in events:
         if _odds_lock_due(event, now, schedule, predictions_table):
             lock_ids.append(event["event_id"])
+        if (round_number := _pre_round_due(event, now, schedule, predictions_table)) is not None:
+            round_snapshots.append((event["event_id"], round_number))
         action = _event_action(event, now, schedule, predictions_table)
         if action == _SNAPSHOT:
             snapshot_events.append(event)
         elif action == _REFRESH:
             payload = schedule.ingest_payload(event)
             refresh_payloads[tuple(sorted(payload.items()))] = payload
-    return list(refresh_payloads.values()), snapshot_events, lock_ids
+    return _Plan(list(refresh_payloads.values()), snapshot_events, lock_ids, round_snapshots)
 
 
 def run_tick(
@@ -217,12 +275,20 @@ def run_tick(
     asynchronously. Returns counts per sport for logging."""
     summary: dict[str, dict[str, int]] = {}
     for sport, schedule in sports.items():
-        refresh_payloads, snapshot_events, lock_ids = _plan(list_events(sport), now, schedule, predictions_table)
-        for payload in refresh_payloads:
+        plan = _plan(list_events(sport), now, schedule, predictions_table)
+        for payload in plan.refresh_payloads:
             invoke(f"{project}-{sport}-ingest", payload)
-        if lock_ids:
-            invoke(f"{project}-{sport}-ingest", {"lock_odds": lock_ids})
-        for event in snapshot_events:
+        if plan.lock_ids:
+            invoke(f"{project}-{sport}-ingest", {"lock_odds": plan.lock_ids})
+        for event in plan.snapshot_events:
             invoke(f"{project}-{sport}-predict", {"detail-type": "SnapshotPrediction", "event_id": event["event_id"]})
-        summary[sport] = {"refreshes": len(refresh_payloads), "snapshots": len(snapshot_events), "locks": len(lock_ids)}
+        for event_id, round_number in plan.round_snapshots:
+            invoke(
+                f"{project}-{sport}-predict",
+                {"detail-type": "RoundSnapshotPrediction", "event_id": event_id, "round": round_number},
+            )
+        summary[sport] = {
+            "refreshes": len(plan.refresh_payloads), "snapshots": len(plan.snapshot_events),
+            "locks": len(plan.lock_ids), "round_snapshots": len(plan.round_snapshots),
+        }
     return summary

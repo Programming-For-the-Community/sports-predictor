@@ -36,6 +36,7 @@ Callers own their own storage/s3 objects and Lambda-lifecycle concerns.
 """
 from concurrent.futures import ThreadPoolExecutor
 
+from library.features.pga_form import completed_rounds
 from library.schema.keys import event_key
 from library.serving.common import enrich_participants, get_season_projection, most_recent_event, prefetch_entities
 
@@ -83,13 +84,17 @@ def rounds_fingerprint(event: dict) -> int | None:
     cached prediction gets recomputed once real round-1 (or later)
     results are in, not just on STALE_AFTER_SECONDS' 12h TTL (which
     matches every other sport's once-daily ingest, not PGA's own
-    live-scores cadence) or a model-version bump. None for match_play/cup
+    live-scores cadence) or a model-version bump -- including when a round
+    a golfer was part-way through is finished. None for match_play/cup
     (no per-round concept) -- leaves their existing TTL/model-version-only
     freshness behavior untouched, since is_fresh skips this check
     entirely when passed None."""
     if event.get("event_type") != "field":
         return None
-    return sum(len((p.get("result") or {}).get("rounds", [])) for p in event.get("participants", []))
+    results = [p.get("result") or {} for p in event.get("participants", [])]
+    # Rounds started plus rounds finished: rises when a golfer tees off a
+    # round and again when they finish it.
+    return sum(len(r.get("rounds") or []) + len(completed_rounds(r)) for r in results)
 
 
 def _match_play_entity_type(participant: dict) -> str:

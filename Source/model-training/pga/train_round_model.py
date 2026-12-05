@@ -6,9 +6,9 @@ targets, ROUND_NUMBER is the only thing that varies, same SCORE_TARGET-
 style single-script-multiple-targets convention NFL's own train_score_
 model.py uses for margin/home_score/away_score.
 
-Reads round_features.parquet (round-grain, one row per golfer per round
-ACTUALLY PLAYED -- see feature-engineering/pga/build_dataset.py's
-build_round_dataset) from S3, filters to this ROUND_NUMBER's own rows,
+Reads round_features.parquet (round-grain: per golfer per round ACTUALLY
+PLAYED, one row before the tournament and one after each earlier round --
+see feature-engineering/pga/build_dataset.py's build_round_dataset) from S3, filters to this ROUND_NUMBER's own rows,
 then runs the same 4-candidate regressor tournament every other sport's
 score/ranking model uses via library.ml.backtest.run_backtest, promoted
 on rmse.
@@ -59,8 +59,9 @@ VALID_ROUND_NUMBERS = {1, 2, 3, 4}
 NON_FEATURE_COLUMNS = {"event_key", "entity_id", "event_date", "round_number"}
 LABEL_COLUMN = "label_round_score_to_par"
 # Candidates learn each golfer's strokes against how this round usually
-# plays at the course (see regressor_common.train's baseline_column).
-BASELINE_COLUMN = "course_field_avg_round_score_to_par"
+# plays at the course and the golfer's skill against this field (see
+# regressor_common.train's baseline_columns).
+BASELINE_COLUMNS = ["course_field_avg_round_score_to_par", "skill_vs_field"]
 
 CANDIDATES = model_types.regressor_candidates(include_lightgbm=False)
 
@@ -104,7 +105,7 @@ def train(s3: S3Manager, df: pd.DataFrame, round_number: int) -> dict:
         s3, df, SPORT, f"round-{round_number}",
         label_column=LABEL_COLUMN, non_feature_columns=NON_FEATURE_COLUMNS,
         candidates=CANDIDATES, logger=logger,
-        extra_metadata={"round_number": round_number}, baseline_column=BASELINE_COLUMN,
+        extra_metadata={"round_number": round_number}, baseline_columns=BASELINE_COLUMNS,
     )
 
 

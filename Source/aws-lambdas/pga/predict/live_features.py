@@ -14,6 +14,7 @@ from collections import defaultdict
 
 from library.features.pga import (
     DEFAULT_COURSE_HISTORY_WINDOW,
+    TOURNAMENT_ROUNDS,
     DEFAULT_ROLLING_WINDOW,
     build_cup_event_features,
     build_cutline_event_features,
@@ -22,6 +23,14 @@ from library.features.pga import (
     build_match_event_features,
     build_round_event_features,
     course_scoring_average,
+)
+from library.features.pga_form import (
+    SkillTracker,
+    WeekBoard,
+    completed_rounds,
+    golfer_context,
+    round_context,
+    tracker_before,
 )
 from library.schema.keys import event_key as build_event_key
 from library.storage.pga_season_stats import resolve_season_stats
@@ -81,18 +90,33 @@ def _prior_same_round_results(field_events: list[dict], entity_id: str, round_nu
     return results
 
 
-def applicable_rounds(participant: dict) -> list[int]:
-    """Every remaining round (1-4) this golfer still needs a live
-    projection for, or [] if eliminated (see _ELIMINATED_STATUSES) or
-    already finished round 4. Returns every round after the last played
-    one, not just the immediate next one, so the ROUND 1-4 breakdown has
-    a projection for every round that hasn't happened yet."""
+def started_rounds(participants: list[dict]) -> set[int]:
+    """Round numbers any golfer in the field has begun."""
+    return {
+        r["round"] for p in participants for r in ((p.get("result") or {}).get("rounds") or [])
+        if r.get("round") is not None
+    }
+
+
+def applicable_rounds(participant: dict, field_started: set[int] | frozenset = frozenset()) -> list[int]:
+    """Every round (1-4) this golfer still gets a live forecast for: those
+    after both the golfer's own last round and the last round anyone in the
+    field has begun, so a round's forecast is locked once it starts. [] if
+    eliminated (see _ELIMINATED_STATUSES)."""
     result = participant.get("result") or {}
     if result.get("status") in _ELIMINATED_STATUSES:
         return []
     played = {r["round"] for r in result.get("rounds", [])}
-    next_round = max(played, default=0) + 1
-    return list(range(next_round, 5))
+    next_round = max(played | set(field_started), default=0) + 1
+    return list(range(next_round, TOURNAMENT_ROUNDS + 1))
+
+
+def has_rounds_left(participant: dict) -> bool:
+    """Whether this golfer still has golf to play this week: not eliminated
+    and fewer than four finished rounds (a round being played counts as
+    left)."""
+    result = participant.get("result") or {}
+    return result.get("status") not in _ELIMINATED_STATUSES and len(completed_rounds(result)) < TOURNAMENT_ROUNDS
 
 
 def _golfer_prior_history(
@@ -137,8 +161,8 @@ def build_live_field_features(
     season_stat_snapshots: list[dict] | None = None,
 ) -> dict:
     """Returns {"event": event, "golfer_rows": {entity_id: {"golfer": row,
-    "rounds": {round_number: row}}}, "cutline_row": row}. `rounds` only
-    ever has 0 or 1 entries -- see applicable_rounds. Raises
+    "rounds": {round_number: row}}}, "cutline_row": row}. `rounds` holds only rounds nobody has begun --
+    see applicable_rounds. Raises
     EventNotFoundError if no stored event exists for event_id,
     MalformedEventError if it isn't a "field" (stroke-play) event."""
     event = storage.get_event(build_event_key(sport, event_id))
@@ -157,6 +181,11 @@ def build_live_field_features(
     history_events = storage.get_all_events(sport)
     course_events = _past_course_events(history_events, course_id, before_date, course_window)
     course_scoring = course_scoring_average(course_events)
+    tracker = tracker_before(history_events, before_date)
+    field_strength = tracker.field_strength(p["entity_id"] for p in participants)
+    completed = {p["entity_id"]: completed_rounds(p.get("result")) for p in participants}
+    board = WeekBoard(completed)
+    field_started = started_rounds(participants)
 
     golfer_rows = {}
     for participant in participants:
@@ -166,27 +195,31 @@ def build_live_field_features(
             storage, sport, history_events, entity_id, before_date, window, course_id, course_window, snapshots,
         )
 
-        # This golfer's already-played rounds this tournament, live off
-        # the current stored result -- what makes a round-completion
+        # This golfer's finished rounds this tournament (a round still
+        # being played is left out) -- what makes a round-completion
         # recompute (rounds_fingerprint) actually change PROJ/top-10%/
         # top-5% instead of reproducing the pre-tournament feature vector.
-        rounds_so_far = (participant.get("result") or {}).get("rounds", [])
+        rounds_so_far = completed[entity_id]
+        rounds_played = len(rounds_so_far)
 
         golfer_row = build_golfer_event_features(
             event, participant, prior_results, window, course_results, course_window, season_stats, rounds_so_far,
             course_field_avg_per_round=course_scoring,
+            context=golfer_context(tracker, board, entity_id, rounds_played, field_strength, course_scoring),
         )
 
         round_rows = {}
-        for round_number in applicable_rounds(participant):
+        for round_number in applicable_rounds(participant, field_started):
             prior_same_round = _prior_same_round_results(field_events, entity_id, round_number, window)
             # round_result is a stub, not a real played round -- this
             # round hasn't happened yet. build_round_event_features only
             # reads round_result["round"] and the training-only
             # score_to_par label, which model_loader.predict never uses.
+            course_round = course_scoring_average(course_events, round_number)
             round_rows[round_number] = build_round_event_features(
                 event, participant, {"round": round_number}, prior_results, prior_same_round, window,
-                course_scoring_average(course_events, round_number),
+                course_round, course_results,
+                context=round_context(tracker, board, entity_id, rounds_played, field_strength, course_round),
             )
 
         golfer_rows[entity_id] = {"golfer": golfer_row, "rounds": round_rows}
@@ -213,6 +246,7 @@ def build_projected_field_features(
     window: int = DEFAULT_ROLLING_WINDOW, course_window: int = DEFAULT_COURSE_HISTORY_WINDOW,
     season_stat_snapshots: list[dict] | None = None,
     history_events: list[dict] | None = None,
+    skill_tracker: SkillTracker | None = None,
 ) -> dict[str, dict]:
     """{entity_id: golfer_row} for a PROJECTED field -- keyed off an
     externally-supplied golfer_ids list instead of trusting `event`'s
@@ -224,12 +258,16 @@ def build_projected_field_features(
 
     history_events: pass the caller's own already-fetched
     storage.get_all_events(sport) when scoring many remaining events in
-    one run to avoid re-fetching per event."""
+    one run to avoid re-fetching per event. skill_tracker: likewise a
+    tracker already folded over every event before this one."""
     before_date = event["event_date"]
     course_id = event.get("course_id")
     snapshots = season_stat_snapshots or []
     all_events = history_events if history_events is not None else storage.get_all_events(sport)
     course_scoring = course_scoring_average(_past_course_events(all_events, course_id, before_date, course_window))
+    tracker = skill_tracker or tracker_before(all_events, before_date)
+    field_strength = tracker.field_strength(golfer_ids)
+    board = WeekBoard({})
 
     golfer_rows = {}
     for entity_id in golfer_ids:
@@ -239,6 +277,7 @@ def build_projected_field_features(
         golfer_rows[entity_id] = build_golfer_event_features(
             event, {"entity_id": entity_id}, prior_results, window, course_results, course_window, season_stats,
             course_field_avg_per_round=course_scoring,
+            context=golfer_context(tracker, board, entity_id, 0, field_strength, course_scoring),
         )
     return golfer_rows
 

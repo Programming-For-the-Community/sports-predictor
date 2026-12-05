@@ -5,6 +5,7 @@ model_loader/season_simulation are exercised for real where cheap
 (season_simulation especially -- it's pure and fast); storage/s3/
 predictions_table are MagicMocks.
 """
+import pytest
 from unittest.mock import MagicMock, patch
 
 import season_projection
@@ -154,7 +155,7 @@ class TestBatchScoreGolfers:
         golfer_rows = {"a": {"f1": 1.0, "f2": 2.0}, "b": {"f1": 3.0, "f2": 4.0}}
         fake_adapter = MagicMock()
         fake_adapter.predict.return_value = [0.5, 0.7]
-        with patch.dict(season_projection.ADAPTERS, {"xgboost_regressor": fake_adapter}):
+        with patch.dict(season_projection.model_loader.ADAPTERS, {"xgboost_regressor": fake_adapter}):
             result = season_projection._batch_score_golfers(MagicMock(), model_card, golfer_rows)
         assert result == {"a": 0.5, "b": 0.7}
 
@@ -169,9 +170,24 @@ class TestBatchScoreGolfers:
             return [0.1]
 
         fake_adapter.predict.side_effect = _predict
-        with patch.dict(season_projection.ADAPTERS, {"xgboost_regressor": fake_adapter}):
+        with patch.dict(season_projection.model_loader.ADAPTERS, {"xgboost_regressor": fake_adapter}):
             result = season_projection._batch_score_golfers(MagicMock(), model_card, golfer_rows)
         assert result == {"a": 0.1}
+
+    def test_adds_the_cards_target_baseline_back(self):
+        model_card = {
+            "feature_columns": ["course", "skill"], "algorithm": "xgboost_regressor",
+            "target_baseline": {
+                "kind": "columns_linear", "columns": ["course", "skill"], "slopes": [1.0, 4.0],
+                "intercept": 0.0, "fills": [0.0, 0.0],
+            },
+        }
+        golfer_rows = {"a": {"course": -8.0, "skill": -1.0}, "b": {"course": -8.0, "skill": 0.5}}
+        fake_adapter = MagicMock()
+        fake_adapter.predict.return_value = [0.5, 0.5]
+        with patch.dict(season_projection.model_loader.ADAPTERS, {"xgboost_regressor": fake_adapter}):
+            result = season_projection._batch_score_golfers(MagicMock(), model_card, golfer_rows)
+        assert result == {"a": pytest.approx(-11.5), "b": pytest.approx(-5.5)}
 
 
 class TestBuildSeasonProjection:
@@ -201,7 +217,7 @@ class TestBuildSeasonProjection:
         fake_adapter.predict.return_value = [-2.0, -1.0]
 
         with patch.object(season_projection.model_loader, "load_current_model", return_value=(estimator, model_card)), \
-             patch.dict(season_projection.ADAPTERS, {"xgboost_regressor": fake_adapter}):
+             patch.dict(season_projection.model_loader.ADAPTERS, {"xgboost_regressor": fake_adapter}):
             result = season_projection.build_season_projection(storage, MagicMock())
 
         assert result is not None

@@ -317,13 +317,16 @@ class TestPgaFreshnessInputsForEvent:
         storage = MagicMock()
         storage.get_event.return_value = {
             "event_type": "field",
-            "participants": [{"entity_id": "1", "result": {"rounds": [{"round": 1}]}}],
+            "participants": [
+                {"entity_id": "1", "result": {"rounds": [{"round": 1}]}},
+                {"entity_id": "2", "result": {"rounds": [{"round": 1}], "status": "in_progress", "thru": 9}},
+            ],
         }
         s3 = _s3_with_state(_model_version_state("pga", shared_predict_read.pga_reads.FIELD_EVENT_MODEL_VERSIONS))
 
         _, fingerprint = shared_predict_read._pga_freshness_inputs_for_event(s3, storage, "999")
 
-        assert fingerprint == 1
+        assert fingerprint == 3  # two rounds started, one finished
 
     def test_cup_event_has_no_fingerprint(self):
         storage = MagicMock()

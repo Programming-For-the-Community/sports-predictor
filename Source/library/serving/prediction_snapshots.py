@@ -14,15 +14,18 @@ Existing readers all match on `MODEL#`, so they never see these rows. Grading
 reads them through event_prediction_rows/pregame_rows below, which hand back
 rows shaped exactly like live ones (snapshot prefix stripped).
 
-FINAL_PREGAME is the only label: written by the prediction-scheduler shortly
-before kickoff (team sports) or at the start of the event (PGA, F1) -- and, for
-the field sports, never replaced once written.
+FINAL_PREGAME is written by the prediction-scheduler shortly before kickoff
+(team sports) or at the start of the event (PGA, F1) -- and, for the field
+sports, never replaced once written. PGA also gets one pre_round_N label per
+round (pre_round_label), taken an hour before that day's first tee time and
+never replaced; it holds the forecast each round is locked to.
 """
 from boto3.dynamodb.conditions import Attr, Key
 
 MODEL_PREFIX = "MODEL#"
 SNAPSHOT_PREFIX = "SNAPSHOT#"
 FINAL_PREGAME = "final_pregame"
+PRE_ROUND_LABEL_PREFIX = "pre_round_"
 
 SOURCE_SNAPSHOT = "snapshot"
 SOURCE_LEGACY = "legacy"
@@ -30,6 +33,10 @@ SOURCE_LEGACY = "legacy"
 
 def _label_prefix(label: str) -> str:
     return f"{SNAPSHOT_PREFIX}{label}#"
+
+
+def pre_round_label(round_number: int) -> str:
+    return f"{PRE_ROUND_LABEL_PREFIX}{round_number}"
 
 
 def snapshot_model_key(label: str, model_key: str) -> str:

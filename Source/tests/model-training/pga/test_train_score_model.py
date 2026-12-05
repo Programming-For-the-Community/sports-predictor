@@ -117,16 +117,17 @@ class TestMain:
 
 
 class TestCourseBaseline:
-    def test_candidates_learn_the_correction_to_the_courses_scoring(self):
+    def test_candidates_learn_the_correction_to_the_courses_scoring_and_golfer_skill(self):
         df = _make_df(40)
         df["course_field_expected_remaining_score_to_par"] = [-0.05 * i for i in range(40)]
+        df["skill_expected_remaining"] = [0.1 * (i % 7) for i in range(40)]
 
         with patch.object(train_score_model.backtest, "run_backtest", return_value=_fake_result()) as mock_run:
             train_score_model.train(MagicMock(), df)
 
         baseline = mock_run.call_args.kwargs["options"].target_baseline
-        assert baseline["kind"] == "column_linear"
-        assert baseline["column"] == "course_field_expected_remaining_score_to_par"
+        assert baseline["kind"] == "columns_linear"
+        assert baseline["columns"] == ["course_field_expected_remaining_score_to_par", "skill_expected_remaining"]
 
     def test_no_baseline_without_course_history(self):
         with patch.object(train_score_model.backtest, "run_backtest", return_value=_fake_result()) as mock_run:

@@ -68,6 +68,7 @@ from library.features.pga import (
     build_round_event_features,
     course_scoring_average,
 )
+from library.features.pga_form import SkillTracker, WeekBoard, completed_rounds, golfer_context, round_context
 from library.storage.feature_storage import FeatureStorage
 from library.storage.pga_season_stats import load_season_stat_snapshots, resolve_season_stats
 
@@ -140,18 +141,21 @@ def build_golfer_dataset(
     course_history: dict[tuple[str, str], list[dict]] = defaultdict(list)  # (entity_id, course_id) -> ascending result dicts
     course_events: dict[str, list[dict]] = defaultdict(list)  # course_id -> ascending past events there
     snapshots = season_stat_snapshots or []
+    tracker = SkillTracker()
     total = len(events_ascending)
     rows = []
     for i, event in enumerate(events_ascending, start=1):
         participants = event.get("participants", [])
         course_scoring = _course_scoring(event, course_events, course_window)
+        week = _EventWeek(event, tracker)
         for participant in participants:
             rows.extend(_build_golfer_rows(
-                event, participant, window, course_window, history, course_history, snapshots, course_scoring,
+                event, participant, window, course_window, history, course_history, snapshots, course_scoring, week,
             ))
         for entity_id, result in field_results(event).items():
             _update_golfer_history(event, entity_id, result, history, course_history)
         _add_course_event(event, course_events)
+        tracker.add_event(event)
 
         if i % 50 == 0 or i == total:
             logger.info("Built golfer features: %d/%d tournaments", i, total)
@@ -175,10 +179,21 @@ def _add_course_event(event: dict, course_events: dict[str, list[dict]]) -> None
         course_events[event["course_id"]].append(event)
 
 
+class _EventWeek:
+    """One event's skill tracker state, field strength and completed rounds,
+    read before the event is folded into the tracker."""
+
+    def __init__(self, event: dict, tracker: SkillTracker):
+        participants = event.get("participants", [])
+        self.tracker = tracker
+        self.field_strength = tracker.field_strength(p["entity_id"] for p in participants)
+        self.board = WeekBoard({p["entity_id"]: completed_rounds(p.get("result")) for p in participants})
+
+
 def _build_golfer_rows(
     event: dict, participant: dict, window: int, course_window: int,
     history: dict[str, list[dict]], course_history: dict[tuple[str, str], list[dict]], snapshots: list[dict],
-    course_scoring: float | None = None,
+    course_scoring: float | None, week: _EventWeek,
 ) -> list[dict]:
     """This participant's own in-tournament-progress snapshot rows (one per
     already-played round boundary, k=0 pre-tournament through
@@ -190,11 +205,12 @@ def _build_golfer_rows(
     prior_results = history[entity_id][-window:][::-1]  # most-recent-first, capped at window
     course_results = course_history[(entity_id, course_id)][-course_window:][::-1] if course_id is not None else None
     season_stats = resolve_season_stats(snapshots, entity_id, event["event_date"]) if snapshots else None
-    played_rounds = sorted((participant.get("result") or {}).get("rounds", []), key=lambda r: r["round"])
+    played_rounds = completed_rounds(participant.get("result"))
     return [
         build_golfer_event_features(
             event, participant, prior_results, window, course_results, course_window, season_stats,
             played_rounds[:k] or None, course_field_avg_per_round=course_scoring,
+            context=golfer_context(week.tracker, week.board, entity_id, k, week.field_strength, course_scoring),
         )
         for k in range(len(played_rounds) + 1)
     ]
@@ -216,7 +232,8 @@ def build_round_dataset(
     storage: FeatureStorage, window: int, since_date: str | None = None,
     course_window: int = DEFAULT_COURSE_HISTORY_WINDOW,
 ) -> list[dict]:
-    """Round-level grain: one row per golfer per round ACTUALLY PLAYED
+    """Round-level grain: per golfer per round ACTUALLY PLAYED, one row per
+    point it could be forecast from (see _build_round_rows)
     (design/DATA_SCHEMA.md's participants[].result.rounds -- a cut
     golfer naturally contributes only rounds 1-2, never 3-4, no
     conditional cut-logic needed here, see library.features.pga.
@@ -244,17 +261,26 @@ def build_round_dataset(
 
     history: dict[str, list[dict]] = defaultdict(list)  # entity_id -> ascending result dicts (tournament-level)
     round_history: dict[tuple[str, int], list[dict]] = defaultdict(list)  # (entity_id, round_number) -> ascending round dicts
+    course_history: dict[tuple[str, str], list[dict]] = defaultdict(list)  # (entity_id, course_id) -> ascending result dicts
     course_events: dict[str, list[dict]] = defaultdict(list)  # course_id -> ascending past events there
+    tracker = SkillTracker()
     total = len(events_ascending)
     rows = []
     for i, event in enumerate(events_ascending, start=1):
         participants = event.get("participants", [])
         course_scoring = {n: _course_scoring(event, course_events, course_window, n) for n in range(1, 5)}
+        week = _EventWeek(event, tracker)
         for participant in participants:
-            rows.extend(_build_round_rows(event, participant, window, history, round_history, course_scoring))
+            course_results = _course_results(event, participant["entity_id"], course_history, course_window)
+            rows.extend(_build_round_rows(
+                event, participant, window, history, round_history, course_scoring, week, course_results,
+            ))
         for entity_id, result in field_results(event).items():
             _update_round_history(entity_id, result, history, round_history)
+            if event.get("course_id") is not None:
+                course_history[(entity_id, event["course_id"])].append(result)
         _add_course_event(event, course_events)
+        tracker.add_event(event)
 
         if i % 50 == 0 or i == total:
             logger.info("Built round features: %d/%d tournaments", i, total)
@@ -262,26 +288,40 @@ def build_round_dataset(
     return rows
 
 
+def _course_results(
+    event: dict, entity_id: str, course_history: dict[tuple[str, str], list[dict]], course_window: int,
+) -> list[dict] | None:
+    course_id = event.get("course_id")
+    return course_history[(entity_id, course_id)][-course_window:][::-1] if course_id is not None else None
+
+
 def _build_round_rows(
     event: dict, participant: dict, window: int,
     history: dict[str, list[dict]], round_history: dict[tuple[str, int], list[dict]],
-    course_scoring: dict[int, float | None] | None = None,
+    course_scoring: dict[int, float | None], week: _EventWeek, course_results: list[dict] | None,
 ) -> list[dict]:
-    """This participant's own round-level rows (one per round actually
-    played), built from history snapshots taken BEFORE this tournament --
-    see build_round_dataset's own docstring for the two-loop ordering
+    """This participant's round-level rows: for each round actually played,
+    one row per point it could be forecast from (before the tournament, then
+    after each earlier round), all labelled with that round's score. Built
+    from history snapshots taken BEFORE this tournament -- see
+    build_round_dataset's own docstring for the two-loop ordering
     discipline."""
     entity_id = participant["entity_id"]
-    result = participant.get("result") or {}
     prior_overall = history[entity_id][-window:][::-1]
-    return [
-        build_round_event_features(
-            event, participant, round_result, prior_overall,
-            round_history[(entity_id, round_result["round"])][-window:][::-1], window,
-            (course_scoring or {}).get(round_result["round"]),
-        )
-        for round_result in result.get("rounds", [])
-    ]
+    played = completed_rounds(participant.get("result"))
+    rows = []
+    for index, round_result in enumerate(played):
+        round_number = round_result["round"]
+        prior_same_round = round_history[(entity_id, round_number)][-window:][::-1]
+        for rounds_played in range(index + 1):
+            rows.append(build_round_event_features(
+                event, participant, round_result, prior_overall, prior_same_round, window,
+                course_scoring.get(round_number), course_results,
+                context=round_context(
+                    week.tracker, week.board, entity_id, rounds_played, week.field_strength, course_scoring.get(round_number),
+                ),
+            ))
+    return rows
 
 
 def _update_round_history(

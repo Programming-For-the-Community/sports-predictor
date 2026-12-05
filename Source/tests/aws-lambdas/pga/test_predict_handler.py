@@ -54,6 +54,15 @@ class TestComputeAndCacheDispatch:
         mock_compute.assert_called_once()
         assert mock_compute.call_args.args[-1] == "401811963"
 
+    def test_round_snapshot_calls_snapshot_round_with_the_round(self):
+        with patch.object(pga_predict._resources, "storage"),              patch.object(pga_predict._resources, "model_bucket"),              patch.object(pga_predict._resources, "predictions_table"),              patch.object(event_prediction, "snapshot_round", return_value=12) as mock_snapshot:
+            response = pga_predict.lambda_handler(
+                {"detail-type": "RoundSnapshotPrediction", "event_id": "401811963", "round": 3}, None,
+            )
+
+        assert response == {"status": "ok", "snapshotted": 12}
+        assert mock_snapshot.call_args.args[-2:] == ("401811963", 3)
+
     def test_unrecognized_route_is_treated_as_unrecognized_invocation(self):
         response = pga_predict.lambda_handler(
             {"detail-type": "ComputeAndCachePrediction", "route": "player_prop", "event_id": "1"}, None,

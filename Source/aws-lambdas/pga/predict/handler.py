@@ -11,6 +11,11 @@ API Gateway directly. Two invocation shapes:
            miss/stale-refresh; computes one event's prediction (field/
            match_play/cup, dispatched inside event_prediction.predict_event)
            and writes it to the same S3 cache predict-read reads from.
+    {"detail-type": "SnapshotPrediction", "event_id": ...}
+    {"detail-type": "RoundSnapshotPrediction", "event_id": ..., "round": N}
+        -> from the prediction-scheduler: the start-of-tournament snapshot,
+           and each round's pre-round snapshot an hour before that day's
+           first tee time.
 
 No "player_prop" route (unlike NBA/NFL/NCAAFB/NCAAMBB) -- PGA has no
 per-player-prop model, every golfer-level model already needs the whole
@@ -48,5 +53,5 @@ _get_predictions_table = _resources.predictions_table
 lambda_handler = make_event_prediction_lambda_handler(
     resources=_resources, event_prediction=event_prediction,
     run_scheduled_fn=lambda: season_projection.run_scheduled(_resources.storage(), _resources.model_bucket()),
-    logger=logger, player_props=False,
+    logger=logger, player_props=False, round_snapshots=True,
 )

@@ -97,6 +97,14 @@ class TestApplicableRounds:
         p = _participant("1", status="withdrawn", rounds=[_round(1)])
         assert live_features.applicable_rounds(p) == []
 
+    def test_a_round_the_field_has_begun_is_locked_for_golfers_yet_to_tee_off(self):
+        p = _participant("1", rounds=[_round(1, -2)])
+        assert live_features.applicable_rounds(p, {1, 2}) == [3, 4]
+
+    def test_started_rounds_collects_every_round_anyone_has_begun(self):
+        field = [_participant("1", rounds=[_round(1), _round(2)]), _participant("2", rounds=[_round(1)]), _participant("3")]
+        assert live_features.started_rounds(field) == {1, 2}
+
     def test_made_cut_did_not_finish_has_nothing_due(self):
         """The trickiest case -- MDF nominally "made the cut" (unlike an
         outright cut golfer) but has withdrawn mid-tournament, so still
@@ -255,6 +263,50 @@ class TestBuildLiveFieldFeatures:
         # round 1 or round 2's.
         assert result["golfer_rows"]["1"]["rounds"][3]["same_round_avg_score_to_par"] == -1.0
         assert result["golfer_rows"]["1"]["rounds"][3]["same_round_rounds_played"] == 1
+
+
+class TestHasRoundsLeft:
+    def test_a_round_being_played_still_counts_as_left(self):
+        rounds = [_round(n, 0) for n in range(1, 5)]
+        on_course = {"entity_id": "1", "result": {**_result(rounds=rounds, status="in_progress"), "thru": 12}}
+        done = _participant("1", rounds=rounds, status="finished")
+
+        assert live_features.has_rounds_left(on_course) is True
+        assert live_features.has_rounds_left(done) is False
+        assert live_features.has_rounds_left(_participant("1", rounds=rounds[:2], status="cut")) is False
+        assert live_features.has_rounds_left(_participant("1", rounds=rounds[:2], status="finished")) is True
+
+
+class TestInTournamentForm:
+    def test_an_unfinished_round_is_left_out_of_this_weeks_features(self):
+        on_course = {"entity_id": "1", "result": {
+            **_result(rounds=[_round(1, -4), _round(2, -3)], status="in_progress"), "thru": 9,
+        }}
+        target = _field_event("999", "2026-08-20", [on_course, _participant("2", rounds=[_round(1, 0)])])
+        storage = _storage(target, [target])
+
+        rows = live_features.build_live_field_features(storage, "pga", "999")["golfer_rows"]["1"]
+
+        assert rows["golfer"]["rounds_completed_this_week"] == 1
+        assert rows["golfer"]["score_to_par_this_week_so_far"] == -4
+        assert rows["golfer"]["strokes_vs_field_this_week"] == -2
+        assert rows["golfer"]["strokes_behind_leader"] == 0
+        assert rows["rounds"][3]["rounds_completed_this_week"] == 1
+        assert rows["rounds"][3]["field_avg_score_to_par_this_week"] == -2
+
+    def test_skill_comes_from_earlier_events_and_is_compared_with_this_field(self):
+        past = _field_event("998", "2026-08-01", [
+            _participant("1", rounds=[_round(1, -3)]), _participant("2", rounds=[_round(1, 3)]),
+        ])
+        target = _field_event("999", "2026-08-20", [_participant("1"), _participant("2")])
+        storage = _storage(target, [target, past])
+
+        rows = live_features.build_live_field_features(storage, "pga", "999")["golfer_rows"]
+
+        assert rows["1"]["golfer"]["skill_strokes_vs_avg_field"] < 0
+        assert rows["1"]["golfer"]["field_avg_skill"] == pytest.approx(0.0)
+        assert rows["1"]["golfer"]["skill_expected_remaining"] == pytest.approx(4 * rows["1"]["golfer"]["skill_vs_field"])
+        assert rows["1"]["rounds"][1]["skill_vs_field"] == pytest.approx(rows["1"]["golfer"]["skill_vs_field"])
 
 
 class TestBuildProjectedFieldFeatures:

@@ -91,7 +91,7 @@ class TestSnapshotWindow:
         summary, calls, _ = _run([_event("1", 10)])
 
         assert calls == [("proj-nfl-predict", {"detail-type": "SnapshotPrediction", "event_id": "1"})]
-        assert summary == {"nfl": {"refreshes": 0, "snapshots": 1, "locks": 0}}
+        assert summary == {"nfl": {"refreshes": 0, "snapshots": 1, "locks": 0, "round_snapshots": 0}}
 
     def test_an_already_snapshotted_event_is_left_alone(self):
         table = StateTable([{"event_key": "SPORT#NFL#EVENT#1", "model_key": "SNAPSHOT#final_pregame#MODEL#x#v1", "generated_at": "t"}])
@@ -133,7 +133,7 @@ class TestAfterKickoffSnapshot:
         for minutes in (45, 20, 5):
             summary, calls, _ = self._tick(minutes)
             assert calls == []
-            assert summary == {"nhl": {"refreshes": 0, "snapshots": 0, "locks": 0}}
+            assert summary == {"nhl": {"refreshes": 0, "snapshots": 0, "locks": 0, "round_snapshots": 0}}
 
     def test_refresh_fires_in_the_first_fifteen_minutes_of_the_game(self):
         _, calls, _ = self._tick(-5)
@@ -280,3 +280,75 @@ class TestOddsLock:
         locking = {sport for sport, schedule in scheduler.SPORT_SCHEDULES.items() if schedule.locks_odds}
 
         assert locking == {"nfl", "ncaafb", "nba", "ncaambb", "nhl"}
+
+
+class TestPreRoundSnapshot:
+    """PGA: one snapshot per round, an hour before that day's first tee time."""
+
+    def _event(self, minutes_to_tee=45, rounds_played=0, event_type="field"):
+        rounds = [{"round": n, "score_to_par": -1} for n in range(1, rounds_played + 1)]
+        return {
+            "event_key": "SPORT#PGA#EVENT#9", "event_id": "9", "event_type": event_type, "event_date": "2026-09-24",
+            "next_tee_time": (NOW + timedelta(minutes=minutes_to_tee)).isoformat(),
+            "participants": [{"entity_id": "1", "result": {"rounds": rounds}}, {"entity_id": "2", "result": {}}],
+        }
+
+    def _tick(self, event, table=None, when=NOW):
+        table = table if table is not None else StateTable([])
+        calls = []
+        scheduler.run_tick(
+            when, {"pga": scheduler.SPORT_SCHEDULES["pga"]}, lambda s: [event], table, lambda n, p: calls.append((n, p)), "proj",
+        )
+        return calls, table
+
+    def test_snapshots_the_next_round_within_an_hour_of_the_first_tee_time(self):
+        calls, _ = self._tick(self._event(rounds_played=2))
+
+        assert calls == [("proj-pga-predict", {"detail-type": "RoundSnapshotPrediction", "event_id": "9", "round": 3})]
+
+    def test_nothing_more_than_an_hour_out_or_after_the_tee_time(self):
+        assert self._tick(self._event(minutes_to_tee=75))[0] == []
+        assert self._tick(self._event(minutes_to_tee=-5))[0] == []
+
+    def test_nothing_once_all_four_rounds_have_begun_or_for_match_play(self):
+        assert self._tick(self._event(rounds_played=4))[0] == []
+        assert self._tick(self._event(event_type="match_play"))[0] == []
+
+    def test_stops_once_the_rounds_snapshot_exists(self):
+        done = {"event_key": "SPORT#PGA#EVENT#9", "model_key": "SNAPSHOT#pre_round_2#MODEL#round-2#v3#GOLFER#1", "generated_at": "t"}
+
+        calls, _ = self._tick(self._event(rounds_played=1), StateTable([done]))
+
+        assert calls == []
+
+    def test_the_previous_rounds_snapshot_does_not_stop_the_next_one(self):
+        done = {"event_key": "SPORT#PGA#EVENT#9", "model_key": "SNAPSHOT#pre_round_1#MODEL#round-2#v3#GOLFER#1", "generated_at": "t"}
+
+        calls, _ = self._tick(self._event(rounds_played=1), StateTable([done]))
+
+        assert calls[0][1]["round"] == 2
+
+    def test_does_not_double_fire_while_a_fresh_attempt_is_in_flight_but_retries_after_the_window(self):
+        event = self._event()
+        _, table = self._tick(event)
+
+        in_flight, _ = self._tick(event, table, when=NOW + timedelta(minutes=5))
+        retried, _ = self._tick(event, table, when=NOW + timedelta(minutes=10))
+
+        assert in_flight == []
+        assert len(retried) == 1
+
+    def test_only_pga_takes_pre_round_snapshots(self):
+        assert [s for s, sched in scheduler.SPORT_SCHEDULES.items() if sched.round_snapshot_lead] == ["pga"]
+
+
+def test_pga_looks_back_far_enough_to_see_a_monday_finish():
+    class Recorder:
+        def query(self, condition, index_name=None, **kwargs):
+            self.values = condition.get_expression()["values"][1].get_expression()["values"]
+            return []
+
+    table = Recorder()
+    scheduler.upcoming_events(table, "pga", datetime(2026, 9, 28, 16, 0, tzinfo=timezone.utc))
+
+    assert table.values[1:] == ("2026-09-23", "2026-09-29")

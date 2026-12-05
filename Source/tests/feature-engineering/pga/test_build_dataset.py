@@ -319,7 +319,7 @@ class TestBuildRoundDataset:
 
         assert [e2[n]["course_field_avg_round_score_to_par"] for n in (1, 2, 3)] == [-4, 2, None]
 
-    def test_builds_one_row_per_round_actually_played(self):
+    def test_each_played_round_gets_a_row_from_before_the_event_and_after_each_earlier_round(self):
         events = [_event("E1", "2026-06-01", [_participant("1")], rounds_by_participant={
             "1": [_round(1, -2), _round(2, 0), _round(3, -1), _round(4, -1)],
         })]
@@ -327,7 +327,11 @@ class TestBuildRoundDataset:
 
         rows = build_dataset.build_round_dataset(storage, window=5)
 
-        assert [r["round_number"] for r in rows] == [1, 2, 3, 4]
+        assert [(r["round_number"], r["rounds_completed_this_week"]) for r in rows] == [
+            (1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2), (4, 0), (4, 1), (4, 2), (4, 3),
+        ]
+        assert {r["label_round_score_to_par"] for r in rows if r["round_number"] == 4} == {-1}
+        assert [r["score_to_par_this_week_so_far"] for r in rows if r["round_number"] == 4] == [None, -2, -2, -3]
 
     def test_a_cut_golfer_only_produces_rounds_1_and_2(self):
         events = [_event("E1", "2026-06-01", [_participant("1")], rounds_by_participant={
@@ -337,7 +341,55 @@ class TestBuildRoundDataset:
 
         rows = build_dataset.build_round_dataset(storage, window=5)
 
-        assert [r["round_number"] for r in rows] == [1, 2]
+        assert {r["round_number"] for r in rows} == {1, 2}
+
+    def test_skill_and_field_strength_come_only_from_earlier_events(self):
+        events = [
+            _event("E1", "2026-06-01", [_participant("1"), _participant("2")],
+                   rounds_by_participant={"1": [_round(1, -3)], "2": [_round(1, 3)]}),
+            _event("E2", "2026-06-08", [_participant("1"), _participant("2")],
+                   rounds_by_participant={"1": [_round(1, 0)], "2": [_round(1, 0)]}),
+        ]
+
+        rows = build_dataset.build_round_dataset(self._storage(events), window=5)
+        e1 = {r["entity_id"]: r for r in rows if r["event_key"] == "E1"}
+        e2 = {r["entity_id"]: r for r in rows if r["event_key"] == "E2"}
+
+        assert e1["1"]["skill_strokes_vs_avg_field"] is None
+        assert e1["1"]["skill_rounds_played"] == 0
+        assert e2["1"]["skill_strokes_vs_avg_field"] < 0 < e2["2"]["skill_strokes_vs_avg_field"]
+        assert e2["1"]["skill_rounds_played"] == 1
+        assert e2["1"]["field_avg_skill"] == pytest.approx(0.0)
+        assert e2["1"]["skill_vs_field"] == pytest.approx(e2["1"]["skill_strokes_vs_avg_field"])
+
+    def test_later_rounds_see_how_the_golfer_and_field_played_earlier_rounds(self):
+        events = [_event("E1", "2026-06-01", [_participant("1"), _participant("2")], rounds_by_participant={
+            "1": [_round(1, -4), _round(2, -2)], "2": [_round(1, 0), _round(2, 2)],
+        })]
+
+        rows = build_dataset.build_round_dataset(self._storage(events), window=5)
+        after_round_1 = next(
+            r for r in rows if r["entity_id"] == "1" and r["round_number"] == 2 and r["rounds_completed_this_week"] == 1
+        )
+
+        assert after_round_1["strokes_vs_field_this_week"] == -2
+        assert after_round_1["last_round_vs_field"] == -2
+        assert after_round_1["field_avg_score_to_par_this_week"] == -2
+        assert after_round_1["strokes_behind_leader"] == 0
+
+    def test_round_rows_carry_the_golfers_own_course_history(self):
+        events = [
+            _event("E1", "2025-06-01", [_participant("1"), _participant("2")], course_id="C1",
+                   rounds_by_participant={"1": [_round(1, -4)], "2": [_round(1, 0)]}),
+            _event("E2", "2026-06-01", [_participant("1")], course_id="C1",
+                   rounds_by_participant={"1": [_round(1, 0)]}),
+        ]
+
+        rows = build_dataset.build_round_dataset(self._storage(events), window=5)
+        e2 = next(r for r in rows if r["event_key"] == "E2")
+
+        assert e2["course_avg_strokes_vs_field"] == -2
+        assert e2["course_events_played"] == 1
 
     def test_same_round_history_is_scoped_by_round_number_across_tournaments(self):
         events = [

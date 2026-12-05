@@ -18,7 +18,7 @@ import live_features
 import season_simulation
 from library.features.pga_fedex_cup_points import points_for_field, tier_for_event
 from library.features.pga_field_projection import project_remaining_field
-from library.ml.model_types import ADAPTERS
+from library.features.pga_form import SkillTracker, tracker_before
 from library.serving import model_loader
 from library.storage.season_projections import season_projection_key
 
@@ -111,9 +111,8 @@ def _split_remaining_events(remaining_events: list[dict], current_season: int) -
 
 
 def _batch_score_golfers(estimator, model_card: dict, golfer_rows: dict[str, dict]) -> dict[str, float]:
-    """Scores every golfer in one batched adapter.predict call, same
-    ADAPTERS-direct pattern as ncaafb/predict/season_projection.py's
-    _batch_score_teams. Missing/non-numeric values become NaN."""
+    """Scores every golfer in one batched call, with the card's calibration
+    and target baseline applied. Missing/non-numeric values become NaN."""
     feature_columns = model_card["feature_columns"]
     entity_ids = list(golfer_rows)
     rows = [
@@ -124,21 +123,21 @@ def _batch_score_golfers(estimator, model_card: dict, golfer_rows: dict[str, dic
         for entity_id in entity_ids
     ]
     X = pd.DataFrame(rows, columns=feature_columns, index=entity_ids)
-    adapter = ADAPTERS[model_card["algorithm"]]
-    predictions = adapter.predict(estimator, X)
+    predictions = model_loader.card_predictions(estimator, model_card, X)
     return dict(zip(entity_ids, (float(value) for value in predictions)))
 
 
 def _score_one_remaining_event(
     storage, event: dict, prior_season_events: list[dict], tracked_roster: list[str],
     all_events: list[dict], estimator, model_card: dict, current_season: int,
+    skill_tracker: SkillTracker | None = None,
 ) -> dict:
     """{"tier": str, "field": [entity_id, ...], "mu": {entity_id: float}}
     for one remaining event -- the field is PROJECTED, not read off the
     event's own sparse/empty stored participants."""
     field = project_remaining_field(event, prior_season_events, tracked_roster)
     golfer_rows = live_features.build_projected_field_features(
-        storage, SPORT, event, field, history_events=all_events,
+        storage, SPORT, event, field, history_events=all_events, skill_tracker=skill_tracker,
     )
     mu = _batch_score_golfers(estimator, model_card, golfer_rows)
     tier = tier_for_event(current_season, event.get("tournament_name"), event.get("is_major", False))
@@ -150,15 +149,19 @@ def _score_remaining_events(
     all_events: list[dict], estimator, model_card: dict, current_season: int,
 ) -> dict[str, dict]:
     """{event_key: scored} for every event in `events`, in parallel --
-    each is an independent DynamoDB-read-plus-batched-inference pass."""
+    each is an independent DynamoDB-read-plus-batched-inference pass.
+    `all_events` is completed-only, so one skill tracker over all of it
+    serves every remaining event."""
     if not events:
         return {}
+    skill_tracker = tracker_before(all_events, min(e.get("event_date") or "9999" for e in events))
     with ThreadPoolExecutor(max_workers=min(len(events), 8)) as executor:
         scored = list(executor.map(
             lambda event: (
                 event["event_key"],
                 _score_one_remaining_event(
                     storage, event, prior_season_events, tracked_roster, all_events, estimator, model_card, current_season,
+                    skill_tracker,
                 ),
             ),
             events,
