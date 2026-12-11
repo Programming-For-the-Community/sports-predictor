@@ -20,7 +20,7 @@ equivalent.
 import contextlib
 import io
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pandas as pd
 import pytest
@@ -90,7 +90,8 @@ class TestBuildEventDataset:
 
         build_dataset.build_event_dataset(storage, window=5, since_date="2018-01-01")
 
-        storage.get_all_events.assert_called_once_with(build_dataset.SPORT, since_date="2018-01-01")
+        # The windowed read builds the rows; the unbounded one feeds coach records.
+        assert storage.get_all_events.call_args_list == [call(build_dataset.SPORT, since_date="2018-01-01"), call(build_dataset.SPORT)]
         storage.get_all_team_game_stats.assert_called_once_with(build_dataset.SPORT, since_date="2018-01-01")
 
     def test_second_game_sees_first_games_pre_game_elo_change(self):

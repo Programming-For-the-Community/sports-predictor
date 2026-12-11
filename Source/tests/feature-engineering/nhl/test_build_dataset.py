@@ -7,7 +7,7 @@ and S3 are mocked here. Uses real NHL team ids (BOS=1, NYR=13).
 """
 import io
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pandas as pd
 import pytest
@@ -64,7 +64,8 @@ class TestBuild:
 
         build_dataset.build(storage, since_date="2016-01-01")
 
-        storage.get_all_events.assert_called_once_with("nhl", since_date="2016-01-01")
+        # The windowed read builds the rows; the unbounded one feeds coach records.
+        assert storage.get_all_events.call_args_list == [call("nhl", since_date="2016-01-01"), call("nhl")]
         storage.get_all_team_game_stats.assert_called_once_with("nhl", since_date="2016-01-01")
         storage.get_all_player_game_stats.assert_called_once_with("nhl", since_date="2016-01-01")
 

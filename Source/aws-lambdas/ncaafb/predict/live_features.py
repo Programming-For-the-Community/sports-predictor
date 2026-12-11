@@ -39,9 +39,11 @@ from datetime import date
 
 from library.aws.s3_manager import S3Manager
 from library.features.box_history import live_paired_history
+from library.features.coach_history import live_coach_columns
 from library.features.common import TEAM_HISTORY_GAMES
 from library.features.elo import sport_elo_ratings
 from library.features.matchup import live_matchup_columns
+from library.features.ncaafb_coach_assignment import coach_resolver
 from library.features.live_orchestration import EventNotFoundError, MalformedEventError, box_score_candidate_ids
 from library.features.live_orchestration import home_away_ids as _home_away_ids
 from library.features.live_orchestration import is_roster_entry_fresh
@@ -59,6 +61,7 @@ from library.features.ncaafb import (
 )
 from library.schema.keys import player_key
 from library.storage import cfbd_supplements
+from library.storage.ncaafb_coach_cache import load_cached_season_coaches
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +202,7 @@ def build_live_event_features(
         found = _presumptive_leader(storage, sport, team_id, before_date, current_season, category, window, events)
         return found[1] if found else None
 
-    return build_event_features(
+    row = build_event_features(
         event, _live_elo_ratings(storage, sport, event, home_id, away_id, events=events),
         home_events, away_events, team_coordinates, window,
         home_position_games={
@@ -214,6 +217,31 @@ def build_live_event_features(
         },
         home_team_box_stats=home_box, away_team_box_stats=away_box, supplements=supplements,
     )
+    row.update(live_coach_columns(events, event, coach_resolver(_season_coaches(events), events)))
+    return row
+
+
+# Finished seasons' coach lists don't change, so each container reads them once.
+_FINISHED_SEASON_COACHES: dict[int, list[dict]] = {}
+
+
+def _season_coaches(events: list[dict]) -> dict[int, list[dict]]:
+    """CFBD's cached coach lists (RAW_BUCKET_NAME) for every season in
+    `events`; empty when the bucket isn't configured or can't be read,
+    so coaches fall back to the names stored on each event."""
+    bucket = os.environ.get("RAW_BUCKET_NAME")
+    seasons = {int(e["season"]) for e in events if e.get("season") is not None}
+    if not bucket or not seasons:
+        return {}
+    latest = max(seasons)
+    missing = {s for s in seasons if s == latest or s not in _FINISHED_SEASON_COACHES}
+    try:
+        loaded = load_cached_season_coaches(S3Manager(bucket), missing)
+    except Exception:
+        logger.exception("Couldn't read cached CFBD coach lists -- using coach names stored on events")
+        return {}
+    _FINISHED_SEASON_COACHES.update({s: coaches for s, coaches in loaded.items() if s != latest})
+    return {**{s: _FINISHED_SEASON_COACHES[s] for s in seasons if s in _FINISHED_SEASON_COACHES}, **loaded}
 
 
 def _cfbd_supplements(season: int | None):

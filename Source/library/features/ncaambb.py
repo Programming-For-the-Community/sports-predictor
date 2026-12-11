@@ -31,9 +31,9 @@ Genuinely different from NBA, not just renamed:
   separate; build_event_features/build_player_features below are the 4
   core training targets (win-probability, score margin/home/away, 6
   player-props) shared by every sport.
-- No coach-tenure features, no venue_indoor -- same reasoning as NBA's
-  own docstring (no coach data source; every arena is indoor, so the
-  field would be a constant with no discriminating value).
+- Coach-record columns as in NBA's own docstring. No venue_indoor --
+  every arena is indoor, so the field would be a constant with no
+  discriminating value.
 - home_team_injury_count/away_team_injury_count only, no per-player
   injury-status equivalent -- same "no single dominant position the way
   a starting QB is" reasoning as NBA's own docstring. Sourced from

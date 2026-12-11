@@ -15,7 +15,9 @@ show whatever ingest happened to backfill after the fact, one day late.
 
 Deliberately does not fetch box scores or rosters -- meaningless days/weeks
 ahead of a game that hasn't been played. Daily ingest remains the only
-source of box-score/roster fetches. Unlike ingest's own roster/box-score
+source of box-score/roster fetches; games inside the refresh window get
+each team's head coach from those saved rosters
+(library.storage.roster_coaches). Unlike ingest's own roster/box-score
 loops, this Lambda's per-invocation volume (one scoreboard call per date,
 not per game) doesn't scale with NCAA MBB's ~150-game-Saturday volume --
 it's architecturally identical to NBA's own schedule-sync regardless of
@@ -115,6 +117,7 @@ from library.aws.account import get_account_id
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.aws.dynamodb_table import DynamoDBTable
 from library.http.ncaambb import NCAAMBBClient
+from library.storage.roster_coaches import SavedRosterCoaches
 from library.http.ncaambb_core import NCAAMBBCoreClient, resolve_conference_membership
 from library.schema.keys import entity_key
 
@@ -222,6 +225,7 @@ def lambda_handler(event: dict, context) -> dict:
         # date-walk below.
         logger.exception("Failed refreshing cached NCAA MBB conference membership")
 
+    roster_coaches = SavedRosterCoaches(_s3, RAW_BUCKET, "ncaambb")
     synced = refreshed = skipped = failed = 0
     for offset in range(SCHEDULE_SYNC_MAX_LOOKAHEAD_DAYS):
         target_date = (start + timedelta(days=offset)).strftime("%Y%m%d")
@@ -237,6 +241,9 @@ def lambda_handler(event: dict, context) -> dict:
 
         try:
             scoreboard = client.get_scoreboard_for_date(target_date)
+            # Game-day coaches, kept once the game is final (library.normalize.pregame).
+            if in_refresh_window:
+                roster_coaches.attach(scoreboard.get("events", []))
             _put_json(scoreboard_key, scoreboard)
             # A refresh-window overwrite still re-triggers normalize's own
             # S3 PUT trigger the exact same way a first-time write does --

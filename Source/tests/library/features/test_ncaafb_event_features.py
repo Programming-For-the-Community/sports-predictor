@@ -121,7 +121,9 @@ class TestBuildEventFeaturesCoachAndRank:
         row = build_event_features(event, {}, [], [], _COORDS)
 
         assert row["home_coach_experience"] == 5
-        assert row["home_coach_season_win_pct"] == 0.8
+        # CFBD's season record includes this game's result; coach records
+        # come from library.features.coach_history instead.
+        assert row["home_coach_season_win_pct"] is None
         assert row["home_current_rank"] == 3
         assert row["away_current_rank"] is None
 

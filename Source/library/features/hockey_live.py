@@ -19,6 +19,7 @@ model-training/nhl/nhl_training.py.
 from datetime import date, timedelta
 
 from library.features import nhl, nhl_dataset, nhl_teams
+from library.features.coach_history import event_coach_id, live_coach_columns
 from library.features.common import DEFAULT_STARTING_RATING
 from library.features.live_orchestration import EventNotFoundError, home_away_ids, top_n_by_recent_volume
 from library.features.matchup import live_matchup_columns
@@ -199,6 +200,7 @@ def build_live_event_features(storage, sport: str, event_key: str, events: list[
     )
     for role, team_id in (("home", context.home_id), ("away", context.away_id)):
         row[f"{role}_goalie_id"], row[f"{role}_goalie_source"] = context.starter(team_id)
+    row.update(live_coach_columns(context.events, context.event, event_coach_id))
     return row
 
 

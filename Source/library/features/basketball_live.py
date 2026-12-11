@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 
 from library.features.box_history import live_paired_history
+from library.features.coach_history import event_coach_id, live_coach_columns
 from library.features.common import TEAM_HISTORY_GAMES
 from library.features.elo import sport_elo_ratings
 from library.features.matchup import live_matchup_columns
@@ -93,11 +94,13 @@ class BasketballLiveFeatures:
 
         home_events, home_box = team_rows(home_id)
         away_events, away_box = team_rows(away_id)
-        return self._build_event_features(
+        row = self._build_event_features(
             event, live_elo_ratings(storage, sport, event, home_id, away_id, events=events),
             home_events, away_events, window,
             home_team_box_stats=home_box, away_team_box_stats=away_box,
         )
+        row.update(live_coach_columns(events, event, event_coach_id))
+        return row
 
     def build_live_player_features(
         self, storage, sport: str, event_key: str, entity_id: str, window: int | None = None,

@@ -21,6 +21,7 @@ omitted, each function fetches its own.
 from datetime import date
 
 from library.features.box_history import live_paired_history
+from library.features.coach_history import event_coach_id, live_coach_columns
 from library.features.common import TEAM_HISTORY_GAMES
 from library.features.elo import sport_elo_ratings
 from library.features.matchup import live_matchup_columns
@@ -31,6 +32,7 @@ from library.features.live_orchestration import live_elo_ratings as _live_elo_ra
 from library.features.live_orchestration import recent_volume as _recent_volume
 from library.features.live_orchestration import top_n_by_recent_volume as _top_n_by_recent_volume
 from library.features.nfl import build_event_features, build_player_features
+from library.features.nfl_teams import is_real_franchise_matchup
 from library.schema.keys import player_key
 
 DEFAULT_ROLLING_WINDOW = 5
@@ -224,7 +226,7 @@ def build_live_event_features(
     home_roster = _fresh_roster(storage, sport, home_id)
     away_roster = _fresh_roster(storage, sport, away_id)
 
-    return build_event_features(
+    row = build_event_features(
         event,
         _live_elo_ratings(storage, sport, event, home_id, away_id, events=events),
         home_events,
@@ -251,6 +253,9 @@ def build_live_event_features(
         home_team_box_stats=home_box,
         away_team_box_stats=away_box,
     )
+    franchise_events = [e for e in events if is_real_franchise_matchup(e)]
+    row.update(live_coach_columns(franchise_events, event, event_coach_id))
+    return row
 
 
 def _build_player_feature_row(

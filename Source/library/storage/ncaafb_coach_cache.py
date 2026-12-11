@@ -53,6 +53,18 @@ def get_cached_coaches(s3, bucket: str, client, season: int) -> list[dict]:
     return data
 
 
+def load_cached_season_coaches(raw_s3, seasons) -> dict[int, list[dict]]:
+    """{season: coaches} for every season in `seasons` already in the
+    cache, read without fetching from CFBD. raw_s3 is an S3Manager on
+    the raw bucket."""
+    loaded = {}
+    for season in sorted({int(s) for s in seasons if s is not None}):
+        cached = raw_s3.get_json_or_none(_coaches_cache_key(season))
+        if cached is not None:
+            loaded[season] = cached.get("data") or []
+    return loaded
+
+
 def coach_lookup_by_school(coaches: list[dict], season: int) -> dict[str, dict]:
     """{school: {"coach_name", "coach_experience", "season_win_pct"}} for
     every coach with a season entry matching `season`. No

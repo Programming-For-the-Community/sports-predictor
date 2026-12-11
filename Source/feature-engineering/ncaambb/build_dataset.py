@@ -53,7 +53,7 @@ from collections import defaultdict
 
 from library.aws import xray
 from library.aws.s3_manager import S3Manager
-from library.features import build_dataset_common
+from library.features import build_dataset_common, coach_history
 from library.features.elo import sport_elo_ratings
 from library.features.ncaambb import build_event_features, build_player_features, build_team_week_features
 from library.http.ncaambb_core import ap_poll_to_rank_by_team
@@ -75,10 +75,13 @@ _RANKING_KEY_RE = re.compile(r"^ncaambb/rankings/(\d+)/(\d+)/(\d+)\.json$")
 def build_event_dataset(storage: FeatureStorage, window: int, since_date: str | None = None) -> list[dict]:
     events = storage.get_all_events(SPORT, since_date=since_date)
     logger.info("Loaded %d completed events", len(events))
-    return build_dataset_common.build_team_event_rows(
+    rows = build_dataset_common.build_team_event_rows(
         events, storage.get_all_team_game_stats(SPORT, since_date=since_date), window, build_event_features, logger,
         sport=SPORT,
     )
+    # Coach records span every stored game, matching what live serving sees.
+    history = events if since_date is None else storage.get_all_events(SPORT)
+    return coach_history.fill_rows(rows, coach_history.coach_columns_by_event(history, coach_history.event_coach_id))
 
 
 def build_player_dataset(storage: FeatureStorage, window: int, since_date: str | None = None) -> list[dict]:

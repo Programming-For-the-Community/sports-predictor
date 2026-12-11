@@ -150,6 +150,8 @@ data "aws_iam_policy_document" "lambda_inference_permissions" {
   # ncaafb_predict's live_features.py reads the CFBD supplements NCAAFB
   # ingest saves (library.storage.cfbd_supplements): per-week advanced game
   # stats it lists, plus each season's talent and returning-production file.
+  # It also reads the cached CFBD coach lists, by exact key; listing lets a
+  # season with no cache come back as a 404 rather than a 403.
   statement {
     sid       = "ListNcaafbCfbdSupplements"
     actions   = ["s3:ListBucket"]
@@ -157,7 +159,7 @@ data "aws_iam_policy_document" "lambda_inference_permissions" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["ncaafb/advanced/*", "ncaafb/talent/*", "ncaafb/returning/*"]
+      values   = ["ncaafb/advanced/*", "ncaafb/talent/*", "ncaafb/returning/*", "ncaafb/cache/season-coaches/*"]
     }
   }
 
@@ -168,6 +170,7 @@ data "aws_iam_policy_document" "lambda_inference_permissions" {
       "arn:aws:s3:::${local.raw_bucket_name}/ncaafb/advanced/*",
       "arn:aws:s3:::${local.raw_bucket_name}/ncaafb/talent/*",
       "arn:aws:s3:::${local.raw_bucket_name}/ncaafb/returning/*",
+      "arn:aws:s3:::${local.raw_bucket_name}/ncaafb/cache/season-coaches/*",
     ]
   }
 

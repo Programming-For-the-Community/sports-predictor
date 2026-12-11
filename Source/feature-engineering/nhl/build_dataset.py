@@ -30,8 +30,9 @@ import os
 
 from library.aws import xray
 from library.aws.s3_manager import S3Manager
-from library.features import build_dataset_common
+from library.features import build_dataset_common, coach_history
 from library.features.nhl_dataset import build_datasets
+from library.features.nhl_teams import is_real_franchise_matchup
 from library.storage.feature_storage import FeatureStorage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -51,7 +52,11 @@ def build(storage: FeatureStorage, since_date: str | None = None) -> tuple[list[
         "Loaded %d completed events, %d team stat lines, %d player stat lines",
         len(events), len(team_game_stats), len(player_games),
     )
-    return build_datasets(events, team_game_stats, player_games, logger)
+    event_rows, goalie_rows, player_rows = build_datasets(events, team_game_stats, player_games, logger)
+    # Coach records span every stored game, matching what live serving sees.
+    history = [e for e in (events if since_date is None else storage.get_all_events(SPORT)) if is_real_franchise_matchup(e)]
+    coach_history.fill_rows(event_rows, coach_history.coach_columns_by_event(history, coach_history.event_coach_id))
+    return event_rows, goalie_rows, player_rows
 
 
 def main() -> None:

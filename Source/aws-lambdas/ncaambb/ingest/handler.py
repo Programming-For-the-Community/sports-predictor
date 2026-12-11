@@ -26,8 +26,8 @@ param shape) -- for reprocessing one specific past date.
 Also refreshes every one of D1's ~362 teams' current full roster on every
 run, unconditionally, uncached -- this exists specifically to catch a
 roster move as soon as possible, so caching it across days would defeat
-its own purpose. No depth-chart concept in basketball, and coach-tenure
-features aren't built (same call NBA's own ingest already made). NCAA
+its own purpose. No depth-chart concept in basketball; schedule-sync
+reads each saved roster's head coach for upcoming games. NCAA
 MBB's roster response already embeds each athlete's current injury status
 directly, same shape as NBA's, so there's no separate injury-report call
 needed. Injuries are wired in (_fetch_rosters/_attach_injuries below,

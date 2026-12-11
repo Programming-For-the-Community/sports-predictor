@@ -31,9 +31,9 @@ Genuinely different from NFL/NCAAFB, not just renamed:
   shipped. The exact raw per-athlete injury status field name is
   UNVERIFIED against a real payload -- see library/normalize/espn.py's
   roster_to_team_injuries docstring.
-- No coach-tenure features -- explicitly deferred, out of Sub-phase 3A's
-  scope (see project-nba-onboarding memory); NBA has no coach data source
-  wired in the way NFL's separate "core" API client provides one.
+- Coach-record columns (library.features.coach_history) come from the
+  game-day head coach schedule-sync stamps on each event from saved
+  rosters; forward-only, empty for games played before that shipped.
 - offensive_efficiency/defensive_efficiency are new: basketball has no
   NFL/NCAAFB analog to a possessions-per-100 pace metric. Derived (not
   raw) from a team's own rolling shot-volume/turnover/rebound averages.

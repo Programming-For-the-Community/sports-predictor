@@ -313,6 +313,35 @@ def attach_injuries(events: list[dict], injuries_by_team: dict[str, list[dict]],
             evt[INJURIES_AS_OF] = as_of or now_iso()
 
 
+def roster_to_head_coach(roster: dict) -> dict | None:
+    """The team's head coach from a site-API roster response's top-level
+    `coach` list, in the shape scoreboard_event_to_event_item reads from
+    home_coach/away_coach; None when the roster lists no coach."""
+    coach = next((c for c in roster.get("coach") or [] if c.get("id") is not None), None)
+    if coach is None:
+        return None
+    return {
+        "coach_id": str(coach["id"]),
+        "coach_name": f"{coach.get('firstName', '')} {coach.get('lastName', '')}".strip() or None,
+        "experience": coach.get("experience"),
+    }
+
+
+def attach_coaches(events: list[dict], coach_by_team: dict[str, dict]) -> None:
+    """Sets home_coach/away_coach on each not-yet-completed raw scoreboard
+    event in place; a completed game keeps the pre-game coach already on
+    file (library.normalize.pregame)."""
+    for evt in events:
+        if is_completed(evt):
+            continue
+        competitions = evt.get("competitions") or [{}]
+        for competitor in competitions[0].get("competitors", []):
+            coach = coach_by_team.get(str(competitor.get("team", {}).get("id", "")))
+            role = competitor.get("homeAway")
+            if coach is not None and role in ("home", "away"):
+                evt[f"{role}_coach"] = coach
+
+
 def roster_to_team_injuries(roster: dict, current_statuses: frozenset[str] | set[str] = _CURRENT_INJURY_STATUSES) -> list[dict]:
     """Extracts each currently-injured athlete's status from a roster
     response. Some sports' site-API rosters embed `injuries` directly on

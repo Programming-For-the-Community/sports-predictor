@@ -14,8 +14,9 @@ show whatever ingest happened to backfill after the fact, one day late.
 
 Deliberately does not fetch box scores -- meaningless days/weeks ahead of
 a game that hasn't been played. Daily ingest remains the only source of
-box-score fetches. No depth-chart/coach/roster refresh here either; those
-stay on ingest's daily cadence.
+box-score fetches. Rosters stay on ingest's daily cadence; games inside
+the refresh window get each team's head coach from those saved rosters
+(library.storage.roster_coaches).
 
 ONE shared NBAClient for the whole run, not a separate client per date --
 every one of this run's own ESPN requests is paced by the SAME
@@ -72,6 +73,7 @@ from botocore.exceptions import ClientError
 from library.aws.account import get_account_id
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.nba import NBAClient
+from library.storage.roster_coaches import SavedRosterCoaches
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", force=True)  # AWS Lambda pre-attaches a root handler, so basicConfig() is otherwise a silent no-op
 logger = logging.getLogger("nba-schedule-sync")
@@ -113,6 +115,7 @@ def _put_json(key: str, payload: dict) -> None:
 def lambda_handler(event: dict, context) -> dict:
     start = date.today()
     client = NBAClient()
+    roster_coaches = SavedRosterCoaches(_s3, RAW_BUCKET, "nba")
 
     synced = refreshed = skipped = failed = 0
     for offset in range(SCHEDULE_SYNC_MAX_LOOKAHEAD_DAYS):
@@ -132,6 +135,9 @@ def lambda_handler(event: dict, context) -> dict:
                 logger.debug("Date %s is preseason -- skipping, not synced by design", target_date)
                 skipped += 1
                 continue
+            # Game-day coaches, kept once the game is final (library.normalize.pregame).
+            if in_refresh_window:
+                roster_coaches.attach(events)
             _put_json(scoreboard_key, scoreboard)
             # A refresh-window overwrite still re-triggers normalize's own
             # S3 PUT trigger the exact same way a first-time write does --

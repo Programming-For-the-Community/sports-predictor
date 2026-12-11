@@ -14,7 +14,7 @@ the event-level features below.
 """
 import logging
 
-from library.features import football, schedule
+from library.features import coach_history, football, schedule
 from library.features.football_box import football_box_columns
 from library.features.team_context import context_columns
 from library.normalize.pregame import pregame_injuries
@@ -133,6 +133,9 @@ def build_event_features(
     history (library.features.box_history), most recent first, NOT
     including this one -- up to TEAM_HISTORY_GAMES games, of which the
     base rolling averages use the first `window`.
+
+    The coach-record columns (library.features.coach_history) are empty
+    here; callers fill them from the full game history.
     """
     participants = event["participants"]
     home = next(p for p in participants if p.get("role") == "home")
@@ -228,16 +231,11 @@ def build_event_features(
             "away": schedule.clock_columns(event, away_id, away_team_events, SITES),
         }),
         # Coach/injury fields are absent (None) if ingest enrichment
-        # didn't run. Raw coach identity is never a feature here, only
-        # experience/season_win_pct/career_playoff_win_pct, used directly
-        # with no derivation. season_win_pct and career_playoff_win_pct
-        # are both included: season_win_pct is a full, stable
-        # regular-season sample but says nothing about big-game
-        # performance, which career_playoff_win_pct captures.
+        # didn't run. Raw coach identity is never a feature, only
+        # experience, career playoff win rate and coach_history's records.
         "home_coach_experience": event.get("home_coach_experience"),
         "away_coach_experience": event.get("away_coach_experience"),
-        "home_coach_season_win_pct": event.get("home_coach_season_win_pct"),
-        "away_coach_season_win_pct": event.get("away_coach_season_win_pct"),
+        **coach_history.empty_columns(),
         "home_coach_career_playoff_win_pct": event.get("home_coach_career_playoff_win_pct"),
         "away_coach_career_playoff_win_pct": event.get("away_coach_career_playoff_win_pct"),
         "home_qb_injury_status": _injury_status_ordinal(home_injuries, home_qb_entity_id),

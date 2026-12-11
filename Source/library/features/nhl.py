@@ -18,7 +18,7 @@ passed most recent first and never including the game being scored.
 import re
 from datetime import datetime
 
-from library.features import geo, nhl_teams
+from library.features import coach_history, geo, nhl_teams
 from library.features.common import OFFSEASON_GAP_DAYS, rest_days, rolling_player_stat_averages
 from library.normalize.pregame import pregame_injuries
 
@@ -767,6 +767,8 @@ def build_event_features(
         row.update({f"{side}_{name}": value for name, value in features.items()})
     for metric in DIFF_METRICS:
         row[f"diff_{metric}"] = _minus(sides["home"].get(metric), sides["away"].get(metric))
+    # Filled by callers from the full game history (library.features.coach_history).
+    row.update(coach_history.empty_columns())
     row.update({
         "label_home_won": home_result.get("won"),
         "label_home_score": home_result.get("score"),
@@ -927,6 +929,7 @@ FEATURE_GROUPS: dict[str, frozenset[str]] = {
         "is_elimination_game", "is_international_game", "is_neutral_site", "h2h_goal_diff_last_5",
     }),
     "lineup": frozenset({"ice_time_share_missing", "regulars_missing", "top_scorers_out", "team_injury_count"}),
+    "coach": frozenset(column.removeprefix("home_").removeprefix("away_") for column in coach_history.COACH_COLUMNS),
 }
 GOALIE_FEATURE_GROUP = "goalie"
 

@@ -81,3 +81,40 @@ def test_one_failing_date_does_not_stop_the_rest():
     result, _ = _run(client)
 
     assert (result["failed"], result["synced"]) == (1, 19)
+
+
+class TestGameDayCoaches:
+    """Upcoming games inside the refresh window carry each team's head
+    coach from the roster ingest saved; later dates don't."""
+
+    def test_refresh_window_games_get_coaches_from_saved_rosters(self):
+        import io
+        import json
+
+        game = {
+            "season": {"year": 2027, "type": 2},
+            "status": {"type": {"completed": False}},
+            "competitions": [{"competitors": [
+                {"homeAway": "home", "team": {"id": "1"}},
+                {"homeAway": "away", "team": {"id": "2"}},
+            ]}],
+        }
+        mock_client = MagicMock()
+        mock_client.get_scoreboard_for_date.side_effect = lambda _: {"events": [json.loads(json.dumps(game))]}
+        mock_s3 = MagicMock()
+        mock_s3.head_object.side_effect = ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        roster = {"coach": [{"id": "900", "firstName": "Marco", "lastName": "Sturm"}]}
+        mock_s3.get_object.side_effect = lambda **_: {"Body": io.BytesIO(json.dumps(roster).encode())}
+
+        with patch.object(nhl_schedule_sync, "NHLClient", return_value=mock_client), \
+             patch.object(nhl_schedule_sync, "_s3", mock_s3):
+            nhl_schedule_sync.lambda_handler({}, None)
+
+        scoreboards = [
+            call.kwargs for call in mock_s3.put_object.call_args_list if "/scoreboard/" in call.kwargs["Key"]
+        ]
+        first = json.loads(scoreboards[0]["Body"])["events"][0]
+        last = json.loads(scoreboards[-1]["Body"])["events"][0]
+        assert first["home_coach"] == {"coach_id": "900", "coach_name": "Marco Sturm", "experience": None}
+        assert first["away_coach"]["coach_id"] == "900"
+        assert "home_coach" not in last

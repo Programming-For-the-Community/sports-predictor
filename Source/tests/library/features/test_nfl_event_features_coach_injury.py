@@ -25,8 +25,9 @@ class TestBuildEventFeaturesCoachAndInjury:
 
         assert row["home_coach_experience"] == 27
         assert row["away_coach_experience"] == 1
-        assert row["home_coach_season_win_pct"] == 0.7
-        assert row["away_coach_season_win_pct"] == 0.4
+        # Season records come from library.features.coach_history, filled by callers.
+        assert row["home_coach_season_win_pct"] is None
+        assert row["away_coach_season_win_pct"] is None
         assert row["home_coach_career_playoff_win_pct"] == 0.625
         assert row["away_coach_career_playoff_win_pct"] is None
 

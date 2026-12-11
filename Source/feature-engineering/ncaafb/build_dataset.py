@@ -41,8 +41,9 @@ from collections import defaultdict
 
 from library.aws import xray
 from library.aws.s3_manager import S3Manager
-from library.features import build_dataset_common
+from library.features import build_dataset_common, coach_history
 from library.features.elo import sport_elo_ratings
+from library.features.ncaafb_coach_assignment import coach_resolver
 from library.features.ncaafb import (
     build_event_features,
     build_player_features,
@@ -53,6 +54,7 @@ from library.features.ncaafb import (
 )
 from library.storage import cfbd_supplements
 from library.storage.feature_storage import FeatureStorage
+from library.storage.ncaafb_coach_cache import load_cached_season_coaches
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ncaafb-feature-engineering")
@@ -116,10 +118,19 @@ def build_event_dataset(
             event, elo_ratings, home_history, away_history, team_coordinates, window, supplements=supplements, **kwargs,
         )
 
-    return build_dataset_common.build_team_event_rows(
+    rows = build_dataset_common.build_team_event_rows(
         events, team_game_stats, window, event_features, logger,
         sport=SPORT, player_games=storage.get_all_player_game_stats(SPORT, since_date=since_date), leaders=LEADERS,
     )
+    # Coach records span every stored game, matching what live serving sees.
+    history = events if since_date is None else storage.get_all_events(SPORT)
+    return coach_history.fill_rows(rows, coach_history.coach_columns_by_event(history, _coach_resolver(raw_s3, history)))
+
+
+def _coach_resolver(raw_s3: S3Manager | None, events: list[dict]):
+    season_coaches = load_cached_season_coaches(raw_s3, {e.get("season") for e in events}) if raw_s3 is not None else {}
+    logger.info("Loaded cached CFBD coach lists for %d seasons", len(season_coaches))
+    return coach_resolver(season_coaches, events)
 
 
 

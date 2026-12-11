@@ -10,7 +10,9 @@ Exists because daily ingest only ever fetches yesterday's date: nothing
 else seeds future games, which the upcoming-events list and the season
 projection's remaining schedule both need.
 
-Never fetches box scores. One shared NHLClient paces every request.
+Never fetches box scores. Games inside the refresh window get each team's
+head coach from the rosters ingest saves (library.storage.roster_coaches).
+One shared NHLClient paces every request.
 
 A date already written is skipped, except inside
 SCHEDULE_SYNC_REFRESH_WINDOW_DAYS, where every date is re-fetched on every
@@ -30,6 +32,7 @@ from botocore.exceptions import ClientError
 from library.aws.account import get_account_id
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.nhl import NHLClient
+from library.storage.roster_coaches import SavedRosterCoaches
 from library.normalize.nhl import is_ingestable_event
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", force=True)  # AWS Lambda pre-attaches a root handler, so basicConfig() is otherwise a silent no-op
@@ -62,6 +65,7 @@ def _put_json(key: str, payload: dict) -> None:
 def lambda_handler(event: dict, context) -> dict:
     start = date.today()
     client = NHLClient()
+    roster_coaches = SavedRosterCoaches(_s3, RAW_BUCKET, "nhl")
     result = {"synced": 0, "refreshed": 0, "skipped": 0, "failed": 0}
 
     for offset in range(SCHEDULE_SYNC_MAX_LOOKAHEAD_DAYS):
@@ -77,6 +81,9 @@ def lambda_handler(event: dict, context) -> dict:
             if not any(is_ingestable_event(evt) for evt in scoreboard.get("events", [])):
                 result["skipped"] += 1
                 continue
+            # Game-day coaches, kept once the game is final (library.normalize.pregame).
+            if offset < SCHEDULE_SYNC_REFRESH_WINDOW_DAYS:
+                roster_coaches.attach(scoreboard.get("events", []))
             _put_json(scoreboard_key, scoreboard)
             result["refreshed" if already_written else "synced"] += 1
         # One date's failure doesn't block the rest; the next run retries it.

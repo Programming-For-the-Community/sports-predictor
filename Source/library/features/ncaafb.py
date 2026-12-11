@@ -15,14 +15,15 @@ already-fetched rows and returns numbers.
   `playoff` field, not a bowl-name string match.
 - No injury or depth-chart data exists for college football, so
   build_event_features never computes injury-derived fields.
-- No career_playoff_win_pct -- CFBD folds bowl/playoff results into the
-  same season win-loss total a coach's record already reports.
+- Coach-record columns are left empty here and filled by callers from
+  library.features.coach_history, never from CFBD's season totals, which
+  include the game's own result.
 - build_team_week_features is a team-week granularity row (not
   event-level or player-level) for the National Ranking model, labeled
   with CFBD's own AP Top 25 rank when enrichment attached one to that
   team's game that week.
 """
-from library.features import football, geo, ncaafb_advanced, schedule
+from library.features import coach_history, football, geo, ncaafb_advanced, schedule
 from library.features.common import (
     DEFAULT_ROLLING_WINDOW,
     _identify_leader,
@@ -189,8 +190,7 @@ def build_event_features(
         "away_win_streak": away_win_streak,
         "home_coach_experience": event.get("home_coach_experience"),
         "away_coach_experience": event.get("away_coach_experience"),
-        "home_coach_season_win_pct": event.get("home_coach_season_win_pct"),
-        "away_coach_season_win_pct": event.get("away_coach_season_win_pct"),
+        **coach_history.empty_columns(),
         "home_current_rank": event.get("home_current_rank"),
         "away_current_rank": event.get("away_current_rank"),
         **football_box_columns("ncaafb", home_box, away_box, window, event["event_date"]),

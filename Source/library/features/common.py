@@ -12,6 +12,7 @@ import math
 from datetime import date, datetime
 from typing import NamedTuple
 
+from library.features import coach_history
 from library.normalize.pregame import pregame_injuries
 
 DEFAULT_ROLLING_WINDOW = 5
@@ -710,6 +711,8 @@ def build_basketball_event_features(
         "away_win_streak": away_win_streak,
         "home_team_injury_count": _team_injury_count(pregame_injuries(event, "home")),
         "away_team_injury_count": _team_injury_count(pregame_injuries(event, "away")),
+        # Filled by callers from the full game history (library.features.coach_history).
+        **coach_history.empty_columns(),
         "label_home_won": home.get("result", {}).get("won"),
         "label_home_score": home.get("result", {}).get("score"),
         "label_away_score": away.get("result", {}).get("score"),

@@ -27,10 +27,11 @@ param shape) -- for reprocessing one specific past date.
 Also refreshes every one of the league's 30 teams' current full roster on
 every run, unconditionally, uncached -- this exists specifically to catch
 a roster move as soon as possible, so caching it across days would defeat
-its own purpose. No depth-chart concept in basketball, and coach-tenure
-features aren't built. NBA's own roster response already embeds each
-athlete's current injury status and the team's head coach directly, so
-there's no separate injury-report or coach-lookup call needed. Injuries
+its own purpose. No depth-chart concept in basketball. NBA's own roster
+response already embeds each athlete's current injury status and the
+team's head coach directly, so there's no separate injury-report or
+coach-lookup call needed; schedule-sync reads that coach for upcoming
+games. Injuries
 are wired in (_fetch_rosters/_attach_injuries below, attached onto each
 scoreboard event before it's written to S3 -- see _attach_injuries).
 
