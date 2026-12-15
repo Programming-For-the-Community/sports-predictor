@@ -17,7 +17,7 @@ TRAFFIC_SOURCES = ["all", "waf_cloudfront", "waf_api", "api_gateway"]
 MAX_STRING = 64
 
 PUBLIC_TOOL_NAMES = frozenset({
-    "list_events", "get_event_prediction", "get_model_performance", "get_season_projection", "get_live_scores", "get_model_info",
+    "find_games", "find_predictions", "list_events", "get_event_prediction", "get_model_performance", "get_season_projection", "get_live_scores", "get_model_info",
     "get_performance_overview",
 })
 FAVORITE_TOOL_NAMES = frozenset({"save_favorite", "clear_favorites"})
@@ -25,6 +25,7 @@ PREFERENCE_TOOL_NAMES = frozenset({"forget_preferences"})
 ADMIN_TOOL_NAMES = frozenset({
     "get_cost_summary", "get_denied_locations", "get_repeat_offenders", "get_denied_endpoints",
     "get_denied_trend", "get_api_traffic", "get_lambda_health", "get_pipeline_health", "get_assistant_usage", "get_training_runs",
+    "get_training_results", "get_alarms", "get_lambda_errors", "get_assistant_performance", "get_model_costs",
 })
 
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -54,8 +55,74 @@ def _range(default: str) -> dict:
     }
 
 
+_ET_DATE = "YYYY-MM-DD, U.S. Eastern (as the app dates games)."
+
+
+def _find_games(sport: dict) -> dict:
+    return _tool(
+        "find_games",
+        "Games for a head-to-head sport as one flat row each, ready to show: tip-off time in U.S. Eastern, matchup, conference, the model's pick with its win %, "
+        "predicted line, score and total, the betting favourite, upset flag, and for finished games the final score and whether the pick was right. "
+        "Filters, sorting and counting run here, over every game in the period, so use it for any list, ranking, range or count of games "
+        "(\"games tonight\", \"picks between 60 and 75%\", \"most confident\", \"closest games\", \"Big Ten results this week\"). "
+        "summary covers every matching game even when the rows are cut short. Not for golf or racing, and no player predictions: use list_events or get_event_prediction for those.",
+        {"sport": sport,
+         "when": {"type": "string", "enum": ["upcoming", "recent"], "description": "With no dates: the next game day (default) or the latest finished one."},
+         "date": {"type": "string", "description": f"One game date, {_ET_DATE} \"Tonight\" is today's date."},
+         "start_date": {"type": "string", "description": f"First date of a range of up to 7 days, {_ET_DATE}"},
+         "end_date": {"type": "string", "description": f"Last date of the range, {_ET_DATE}"},
+         "team": {**_TEAM, "description": "Only games with this team: abbreviation (DET) or whole words of its name."},
+         "conference": {**_CONFERENCE, "description": "Only games with a team from this conference, as the app names it (Big Ten, SEC)."},
+         "min_win_pct": {"type": "integer", "description": "Only games where the picked side's win chance is at least this whole percent (50-100), whichever side is picked."},
+         "max_win_pct": {"type": "integer", "description": "Only games where the picked side's win chance is at most this whole percent (50-100)."},
+         "upset": {"type": "string", "enum": ["upset", "upset_watch", "any"], "description": "Only games with this upset flag."},
+         "result": {"type": "string", "enum": ["correct", "wrong"], "description": "Finished games only: picks that were right, or wrong."},
+         "sort": {"type": "string", "enum": ["time", "confidence", "margin", "total", "upset_risk"],
+                  "description": "time (default, earliest first); confidence (picked side's chance, highest first); margin (predicted margin, widest first); "
+                                 "total (predicted total, highest first); upset_risk (the betting favourite's chance, lowest first)."},
+         "order": {"type": "string", "enum": ["asc", "desc"], "description": "Reverses the sort's usual direction, e.g. confidence asc for the closest games."},
+         "limit": {"type": "integer", "description": "Rows to return (the top N after sorting). summary still counts every match."}},
+        ["sport"],
+    )
+
+
+def _find_predictions(sport: dict) -> dict:
+    return _tool(
+        "find_predictions",
+        "Rank or count individual predictions across games, and across every sport when sport is omitted: each win pick, predicted margin, predicted total "
+        "and each listed player's predicted stats is its own row (sport, game, tip-off in U.S. Eastern, prediction, and once played the actual result and error). "
+        "Use it for \"top N predictions\", ranges and counts over predictions: \"top 5 NFL predictions between 75 and 80% confidence\", "
+        "\"top win picks today across all sports\", \"passing yards predictions that missed by 30 to 50 yards\". "
+        "Only win picks have a confidence (min/max_confidence_pct); margin, totals and player stats are judged by error once played (min/max_error). "
+        "Golf and racing are not covered.",
+        {"sport": {**sport, "description": "One sport. Omit for every head-to-head sport."},
+         "prediction": {"type": "string", "description": "win, margin, total, player (every player stat), a player stat (passing_yards, rushing_yards, "
+                                                         "receiving_yards, points, rebounds, assists, goals, ...), or all (default)."},
+         "when": {"type": "string", "enum": ["upcoming", "recent", "season"],
+                  "description": "With no dates: each sport's next game day (default), its latest finished one, or season (every finished game this season)."},
+         "date": {"type": "string", "description": f"One game date, {_ET_DATE} \"Today\" or \"tonight\" is today's date."},
+         "start_date": {"type": "string", "description": f"First date of a range, {_ET_DATE} A range ending before today can be any length; one reaching today or later, at most 7 days."},
+         "end_date": {"type": "string", "description": f"Last date of the range, {_ET_DATE}"},
+         "team": {**_TEAM, "description": "Only games with this team (abbreviation for season-long and past ranges)."},
+         "conference": {**_CONFERENCE, "description": "Only games with a team from this conference (upcoming and single dates only)."},
+         "min_confidence_pct": {"type": "number", "description": "Win picks whose chance for the picked side is at least this percent (50-100)."},
+         "max_confidence_pct": {"type": "number", "description": "Win picks whose chance for the picked side is at most this percent (50-100)."},
+         "min_error": {"type": "number", "description": "Finished predictions that missed by at least this much, in the stat's units (yards, points)."},
+         "max_error": {"type": "number", "description": "Finished predictions that missed by at most this much."},
+         "result": {"type": "string", "enum": ["correct", "wrong"], "description": "Finished win picks that were right, or wrong."},
+         "sort": {"type": "string", "enum": ["confidence", "error", "predicted", "time"],
+                  "description": "confidence (highest first; the default), error (biggest miss first; the default with an error range), "
+                                 "predicted (highest predicted amount first; the default for one stat), time (earliest first)."},
+         "order": {"type": "string", "enum": ["asc", "desc"], "description": "Reverses the sort's usual direction."},
+         "limit": {"type": "integer", "description": "Rows to return (the top N after sorting); count still covers every match."}},
+        [],
+    )
+
+
 def _public(sport: dict) -> list[dict]:
     return [
+        _find_games(sport),
+        _find_predictions(sport),
         _tool(
             "list_events",
             "List this app's games for a sport with each prediction: the next game day ('upcoming'), the most recent one ('recent', with results and whether each pick was right), or any one date. "
@@ -182,6 +249,43 @@ def _admin(sport: dict) -> list[dict]:
             [],
         ),
         _tool(
+            "get_training_results",
+            "What model training produced in a date range: which models promoted a new version (and each one's new score against the champion it "
+            "replaced, the metric and the margin it had to clear), how many kept their champion, per sport, and whether a training run is still going. "
+            "For \"how many models promoted today\" or \"did the NFL win model improve\"; get_training_runs has run times.",
+            {**_range("Defaults to 7 days ago."), "sport": {**sport, "description": "One sport. Omit for every sport."}},
+            [],
+        ),
+        _tool(
+            "get_alarms",
+            "This project's CloudWatch alarms: which are in ALARM now (with the reason), every alarm's state, and how often each fired in a date range.",
+            _range(_WEEK_BACK),
+            [],
+        ),
+        _tool(
+            "get_lambda_errors",
+            "Why Lambda functions are failing: the newest error lines (exceptions, tracebacks, timeouts) from a function's logs in a date range, "
+            "identifiers redacted. Name a function, or omit it for the functions with the most errors.",
+            {**_range("Defaults to yesterday."),
+             "function": {"type": "string", "description": "Part of the function's name, e.g. nfl-ingest or predict-read."}},
+            [],
+        ),
+        _tool(
+            "get_assistant_performance",
+            "How well the two assistants answer, from each turn's log (last 14 days): turns by outcome with average and p95 seconds, lookups and "
+            "steps per answer, answers sent back by each answer check, answers replaced by a 'couldn't' message, failed lookups, the lookup mix, "
+            "and recent problem turns. get_assistant_usage has questions per day and tokens.",
+            {**_range(_WEEK_BACK), "agent": {"type": "string", "enum": ["public", "admin"], "description": "One agent. Omit for both."}},
+            [],
+        ),
+        _tool(
+            "get_model_costs",
+            "Spend per sport by component (training, serving, ingestion, ...) for a date range, and each model's estimated share of its sport's "
+            "training spend, split by its training-task minutes in the same dates.",
+            {**_range("Defaults to the first of this month."), "sport": {**sport, "description": "One sport. Omit for every sport."}},
+            [],
+        ),
+        _tool(
             "get_assistant_usage",
             "How much the two assistants (public and admin) were used in a date range: questions per day, how each ended (answered, blocked, out of questions, "
             "session full, failed), distinct users per day, model tokens and lookups per question.",
@@ -204,6 +308,10 @@ def anthropic_tools(names: frozenset[str] | set[str], sports: list[str]) -> list
 
 
 def _check_value(key: str, prop: dict, value) -> None:
+    if prop["type"] == "number":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise ToolInputError(f"{key} must be a number, 0 or more")
+        return
     if prop["type"] == "integer":
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ToolInputError(f"{key} must be a positive whole number")

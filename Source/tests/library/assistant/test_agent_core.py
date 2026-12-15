@@ -104,7 +104,8 @@ def test_a_blocked_input_never_reaches_the_model():
 
 def test_a_blocked_output_is_replaced_and_not_remembered():
     memory = FakeMemory()
-    clients, _ = _clients(FakeModel([_response(_text("account 123456789012"))]), guardrails=FakeGuardrails(block_output=True), memory=memory)
+    clients, _ = _clients(FakeModel([_response(_call("get_model_info", {"sport": "nfl"}), stop="tool_use"), _response(_text("account 123456789012"))]),
+                          guardrails=FakeGuardrails(block_output=True), memory=memory)
 
     events = _run(PUBLIC, clients)
 
@@ -358,8 +359,10 @@ def test_earlier_chats_preferences_reach_the_model_read_once_per_chat():
     _run(PUBLIC, clients)
     _run(PUBLIC, clients, "And the next game?")
 
-    context = model.requests[0]["messages"][-1]["content"]
-    assert "Likes short answers | Prefers tables for numbers" in context
+    system = model.requests[0]["system"]
+    assert system[1]["text"].startswith(agent_core.PREFERENCES_BLOCK)
+    assert system[1]["text"].endswith("- Likes short answers\n- Prefers tables for numbers")
+    assert "Prefers tables" not in model.requests[0]["messages"][-1]["content"]
     assert memory.record_reads == 1
 
 
@@ -415,7 +418,7 @@ def test_favourites_are_only_cleared_when_the_user_asks():
     assert model.requests[1]["messages"][-1]["content"][0]["is_error"] is True
 
 
-WIDE = "| Sport | Cost | Share | Change |\n|---|---|---|---|\n| nfl | $0.62 | 0.3% | +1% |"
+WIDE = "| Sport | Cost | Share | Change | Budget |\n|---|---|---|---|---|\n| nfl | $0.62 | 0.3% | +1% | 2% |"
 NARROW = "| Sport | Cost |\n|---|---|\n| nfl | $0.62 |"
 
 
@@ -436,7 +439,7 @@ def test_a_table_still_wide_after_one_reminder_is_kept():
 
 
 def test_widest_table_counts_cells_and_ignores_other_pipes():
-    assert agent_core.widest_table(WIDE) == 4
+    assert agent_core.widest_table(WIDE) == 5
     assert agent_core.widest_table(NARROW) == 2
     assert agent_core.widest_table("A | B is not a table") == 0
 

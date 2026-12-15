@@ -3,7 +3,9 @@ The user's answer preferences ("tables for numbers", "keep it short"), kept in
 AgentCore Memory long-term records: the memory's user-preference strategy
 (Terraform/agentcore-assistant.tf) reads the turn events history.save writes
 and extracts them in the background under PREFERENCE_NAMESPACE, one namespace
-per Cognito sub. Favourite teams stay in DynamoDB (user_store) -- exact values
+per Cognito sub. Each agent has its own memory; both read (and forget) the
+user's preferences in every agent's memory, so a preference told to one
+agent holds in the other. Favourite teams stay in DynamoDB (user_store) -- exact values
 the app shows and removes; preferences are free-form and only the agent reads
 them.
 
@@ -67,3 +69,17 @@ def forget(memory, memory_id: str, sub: str) -> int:
     for start in range(0, len(ids), DELETE_BATCH):
         memory.batch_delete_memory_records(memoryId=memory_id, records=[{"memoryRecordId": i} for i in ids[start:start + DELETE_BATCH]])
     return len(ids)
+
+
+def load_all(memory, memory_ids: tuple[str, ...], sub: str) -> list[str]:
+    """The user's preferences from every agent's memory, newest first within
+    each, the same sentence once."""
+    seen: dict[str, None] = {}
+    for memory_id in memory_ids:
+        for text in load(memory, memory_id, sub):
+            seen.setdefault(text, None)
+    return list(seen)[:MAX_PREFERENCES]
+
+
+def forget_all(memory, memory_ids: tuple[str, ...], sub: str) -> int:
+    return sum(forget(memory, memory_id, sub) for memory_id in memory_ids)

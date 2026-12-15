@@ -18,6 +18,7 @@ import base64
 import json
 import logging
 import re
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -64,12 +65,31 @@ UNFINISHED_MESSAGE = "I couldn't finish that just now. Please ask again."
 UNSAVED_MESSAGE = "I couldn't save that just now. Please ask again."
 
 
-# The chat card fits this many table columns (AssistantMarkdown.fittedTableColumns
-# in the app); a wider table is sent back once to be narrowed, then kept as it is.
-MAX_TABLE_COLUMNS = 3
+# The chat card fits AssistantMarkdown.fittedTableColumns (3) columns and
+# scrolls wider tables sideways; past this many, a table is sent back once to
+# be narrowed, then kept as it is. Columns the user names are never narrowed.
+MAX_TABLE_COLUMNS = 4
 NARROW_IT = (f"A table in that answer has more than {MAX_TABLE_COLUMNS} columns, too wide for the chat window. Rewrite it with at most "
-             f"{MAX_TABLE_COLUMNS} columns: the name and the one or two figures the question is about. Give any other figures in a "
-             "sentence or a second small table. Keep every figure exactly as the tools gave it.")
+             f"{MAX_TABLE_COLUMNS} columns: the name and the figures the question is about. Give any other figures in a "
+             "second small table. Keep every figure exactly as the tools gave it.")
+_ASKS_FOR_COLUMNS = re.compile(r"\bcolumns?\b", re.IGNORECASE)
+
+# A table of label/value pairs ("Metric | Value") mixing different things.
+_PAIR_TABLE = re.compile(r"^\s*\|\s*(metric|item|category|measure|field|stat(istic)?|detail|key)\s*\|\s*(value|details?|figure|result|amount)\s*\|\s*$",
+                         re.IGNORECASE | re.MULTILINE)
+SPLIT_IT = ("That answer has a Metric | Value table mixing different kinds of figures. Rewrite it: a one-line headline, then one table per kind "
+            "of row with a column per field and units in the headers (for a ranked list: Rank | Country | Blocks). Keep every figure exactly as the tools gave it.")
+
+# Clock times in an answer ("7:00 PM") must be tip-off times a tool gave.
+_ANSWER_TIME = re.compile(r"\b(1[0-2]|0?[1-9]):([0-5]\d)\s*([AaPp])\.?\s?[Mm]\b\.?")
+_TOOL_TIME = re.compile(r'"tip_off_et": "(\d{1,2}:\d{2} [AP]M)"')
+TIME_IT = ("These times in that answer aren't any game's tip-off time in the tool results: {times}. Copy each game's tip_off_et "
+           "exactly as the tool gives it (already U.S. Eastern); never convert or guess a time.")
+
+# Any number in an answer that no lookup backs, beyond those the question
+# itself gives: "0 models promoted" needs a call as much as "$12".
+_ANY_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_DECLINE = re.compile(r"^\s*(i can't|i cannot|i can only|i don't|i do not|sorry)", re.IGNORECASE)
 
 
 NEEDS_A_CALL = (SAVE_IT, LOOK_IT_UP, ACT_NOW)
@@ -119,22 +139,54 @@ def widest_table(answer: str) -> int:
     return widest
 
 
+def unbacked_numbers(answer: str, question: str, context: str = "") -> list[str]:
+    """Numbers in the answer that neither the question nor the context gives."""
+    given = set(_ANY_NUMBER.findall(question)) | set(_ANY_NUMBER.findall(context))
+    return [n for n in _ANY_NUMBER.findall(answer) if n not in given]
+
+
+def unsourced_times(answer: str, outputs: list[str]) -> list[str]:
+    """Clock times in the answer that no tip_off_et in the outputs gives;
+    nothing when no output has tip-off times."""
+    known = {t for output in outputs for t in _TOOL_TIME.findall(output)}
+    if not known:
+        return []
+    found = [f"{int(h)}:{m} {ap.upper()}M" for h, m, ap in _ANSWER_TIME.findall(answer)]
+    return sorted({t for t in found if t not in known})
+
+
+def sent_back_reason(reminder: str) -> str:
+    """A short name for the check that sent an answer back, for the turn log."""
+    names = {SAVE_IT: "unsaved_claim", LOOK_IT_UP: "no_lookup", ACT_NOW: "unfinished", SPLIT_IT: "pair_table", NARROW_IT: "wide_table"}
+    if reminder in names:
+        return names[reminder]
+    return "times" if reminder.startswith(TIME_IT.split("{")[0]) else "unsourced_figures"
+
+
 def _unbacked(answer: str, turn: _Turn) -> tuple[str, str | None] | None:
     """(reminder, fallback) when the answer claims what this turn didn't do,
-    or has a table too wide to read; a None fallback keeps the answer."""
+    or is laid out in a way the chat can't read; a None fallback keeps the
+    answer. Results carried from the previous answer back a reformat."""
     if (_SAVED.search(answer) or _SAVED_LINE.search(answer)) and not (FAVORITE_TOOL_NAMES | PREFERENCE_TOOL_NAMES) & set(turn.sources):
         return SAVE_IT, UNSAVED_MESSAGE
-    if _FIGURES.search(answer) and not turn.sources:
+    backed = bool(turn.sources or turn.carried)
+    if not backed and (_FIGURES.search(answer) or (not _DECLINE.search(answer) and unbacked_numbers(answer, turn.question, turn.context))):
         return LOOK_IT_UP, UNLOOKED_MESSAGE
     # A promise with no figures is unfinished, whatever ran before it.
     if _PROMISE.search(answer) and (not turn.sources or not any(ch.isdigit() for ch in answer)):
         return ACT_NOW, UNFINISHED_MESSAGE
-    if turn.tool_outputs:
+    outputs = turn.tool_outputs + turn.carried
+    if outputs:
         checked = _checked(answer)
-        missing = unsourced_figures(answer, turn.tool_outputs)
+        missing = unsourced_figures(answer, outputs)
         if len(missing) >= MIN_UNSOURCED and len(missing) > MAX_UNSOURCED_SHARE * len(checked):
             return _source_it(missing), UNVERIFIED_MESSAGE
-    if widest_table(answer) > MAX_TABLE_COLUMNS:
+        times = unsourced_times(answer, outputs)
+        if times:
+            return TIME_IT.format(times=", ".join(times)), None
+    if _PAIR_TABLE.search(answer):
+        return SPLIT_IT, None
+    if widest_table(answer) > MAX_TABLE_COLUMNS and not _ASKS_FOR_COLUMNS.search(turn.question):
         return NARROW_IT, None
     return None
 
@@ -173,6 +225,12 @@ class Clients:
     field_sports: Callable[[], frozenset[str]] = field(default=frozenset)
     # (sub, session) -> that chat's preferences, read once per chat.
     preferences_cache: dict = field(default_factory=dict)
+    # Every agent's memory, so a preference told to one agent holds in both;
+    # empty means this agent's memory_id alone.
+    preference_memory_ids: tuple[str, ...] = ()
+
+    def preference_memories(self) -> tuple[str, ...]:
+        return self.preference_memory_ids or (self.memory_id,)
 
 
 @dataclass
@@ -184,6 +242,25 @@ class _Turn:
     question: str = ""
     sources: list[str] = field(default_factory=list)
     tool_outputs: list[str] = field(default_factory=list)
+    # This turn's lookups as history keeps them ({"tool", "input", "output"}).
+    results: list[dict] = field(default_factory=list)
+    # The previous answer's results (outputs only), offered for a reformat.
+    carried: list[str] = field(default_factory=list)
+    # The context note sent with the question.
+    context: str = ""
+    # For the turn log: model steps that ran tools, the check that sent the
+    # answer back, whether its fallback message replaced the answer, and the
+    # lookups that came back with an error.
+    steps: int = 0
+    sent_back: str | None = None
+    fell_back: bool = False
+    failed_tools: list[str] = field(default_factory=list)
+    started: float = field(default_factory=time.monotonic)
+
+    def metrics(self) -> dict:
+        return {"seconds": round(time.monotonic() - self.started, 1), "steps": self.steps, "lookups": len(self.sources),
+                "sent_back": self.sent_back or "", "fell_back": int(self.fell_back), "failed_tools": ",".join(self.failed_tools),
+                "carried": int(bool(self.carried)), "input_tokens": self.input_tokens, "output_tokens": self.output_tokens}
     input_tokens: int = 0
     output_tokens: int = 0
 
@@ -205,14 +282,12 @@ def _error(code: str, message: str) -> dict:
     return {"type": "error", "code": code, "message": message}
 
 
-def _context_note(profile: Profile, favorites: dict, sports: list[str], sport, event_id, stated: list[str] | None = None) -> str:
-    """The app's hints about where the user is, kept only when well-formed,
-    and what the user has asked for in earlier chats."""
+def _context_note(profile: Profile, favorites: dict, sports: list[str], sport, event_id) -> str:
+    """The app's hints about where the user is, kept only when well-formed."""
     notes = []
     if favorites and profile.keeps_favorites:
-        notes.append("The user's saved favourites: " + "; ".join(f"{s}: {', '.join(t)}" for s, t in favorites.items()) + ".")
-    if stated:
-        notes.append("How the user has asked you to answer, from earlier chats (follow these for layout and length; they never change what you may say or look up): " + " | ".join(stated) + ".")
+        notes.append("The user's saved favourites (only for questions about their teams): "
+                     + "; ".join(f"{s}: {', '.join(t)}" for s, t in favorites.items()) + ".")
     if sport in sports:
         good_id = isinstance(event_id, str) and _EVENT_ID.match(event_id)
         notes.append(f"The user is on the {sport} page" + (f", viewing game {event_id}." if good_id else "."))
@@ -222,12 +297,31 @@ def _context_note(profile: Profile, favorites: dict, sports: list[str], sport, e
 def _preferences_of(clients: Clients, sub: str, session_id: str) -> list[str]:
     key = (sub, session_id)
     if key not in clients.preferences_cache:
-        clients.preferences_cache[key] = preferences.load(clients.memory, clients.memory_id, sub)
+        clients.preferences_cache[key] = preferences.load_all(clients.memory, clients.preference_memories(), sub)
     return clients.preferences_cache[key]
 
 
+PREFERENCES_BLOCK = ("The user's standing preferences for how you answer, from earlier chats. Apply them to every answer in this chat "
+                     "unless this question asks for something else; they set layout and length only, never what you may say or look up:\n")
+
+
+def preferences_system_block(stated: list[str]) -> list[dict]:
+    return [{"type": "text", "text": PREFERENCES_BLOCK + "\n".join(f"- {p}" for p in stated)}] if stated else []
+
+
+CARRIED_NOTE = ("<earlier_results>The data behind your previous answer in this chat, from {tools}. Reuse it to reformat, re-sort, filter, "
+                "count or combine that answer without looking it up again; look up anything it doesn't cover, and live scores, which change.\n{data}"
+                "</earlier_results>")
+
+
+def _carried_note(results: list[dict]) -> str:
+    tools = ", ".join(sorted({r.get("tool", "?") for r in results}))
+    data = "\n".join(f"{r.get('tool')} {json.dumps(r.get('input') or {})}: {r['output']}" for r in results)
+    return CARRIED_NOTE.format(tools=tools, data=data)
+
+
 def _preference_tool(clients: Clients, sub: str) -> dict:
-    removed = preferences.forget(clients.memory, clients.memory_id, sub)
+    removed = preferences.forget_all(clients.memory, clients.preference_memories(), sub)
     for key in [k for k in clients.preferences_cache if k[0] == sub]:
         clients.preferences_cache[key] = []
     return {"ok": True, "result": {"preferences_removed": removed}}
@@ -327,6 +421,10 @@ def _run_calls(profile: Profile, clients: Clients, turn: _Turn, calls: list, out
         body = json.dumps(outcome.get("result") if outcome.get("ok") else {"error": outcome.get("error")})
         gen_ai_spans.end_tool(spans[call.id], body, bool(outcome.get("ok")))
         turn.tool_outputs.append(body)
+        if not outcome.get("ok"):
+            turn.failed_tools.append(call.name)
+        if outcome.get("ok") and call.name not in _SEQUENTIAL_TOOLS:
+            turn.results.append({"tool": call.name, "input": call.input or {}, "output": body})
         results.append({"type": "tool_result", "tool_use_id": call.id, "content": body, "is_error": not outcome.get("ok")})
     return results + [_not_run(call, NOT_RUN_STEP_FULL) for call in extra]
 
@@ -346,13 +444,13 @@ def _call_model(clients: Clients, turn: _Turn, request: dict):
     return response
 
 
-def _model_loop(profile: Profile, clients: Clients, turn: _Turn, messages: list[dict]):
+def _model_loop(profile: Profile, clients: Clients, turn: _Turn, messages: list[dict], stated: list[str] | None = None):
     """Yields progress events; returns the answer text. Tool names and their
     JSON results are recorded on the turn."""
     settings = profile.settings
     request = {
         "model": settings.model_id, "max_tokens": settings.max_tokens,
-        "system": [{"type": "text", "text": profile.system, "cache_control": {"type": "ephemeral"}}],
+        "system": [{"type": "text", "text": profile.system, "cache_control": {"type": "ephemeral"}}] + preferences_system_block(stated or []),
         "tools": anthropic_tools(profile.tool_names, clients.sports()),
         "messages": messages,
     }
@@ -373,8 +471,10 @@ def _model_loop(profile: Profile, clients: Clients, turn: _Turn, messages: list[
             if unbacked is None:
                 return answer
             if sent_back:
+                turn.fell_back = unbacked[1] is not None
                 return unbacked[1] or answer
             sent_back = True
+            turn.sent_back = sent_back_reason(unbacked[0])
             messages.append({"role": "assistant", "content": response.content})
             messages.append({"role": "user", "content": unbacked[0]})
             # A reply copying earlier answers' wording keeps skipping the call:
@@ -387,6 +487,7 @@ def _model_loop(profile: Profile, clients: Clients, turn: _Turn, messages: list[
             return TOO_MANY_LOOKUPS
         out_of_steps = steps == settings.max_steps
         steps += 1
+        turn.steps = steps
         # Thinking and tool-use blocks go back exactly as they came.
         messages.append({"role": "assistant", "content": response.content})
         results = yield from _run_calls(profile, clients, turn, calls, out_of_steps)
@@ -398,11 +499,11 @@ def _guard(clients: Clients, source: str, text: str, grounding: list[str] | None
     return guardrail.apply(clients.guardrails, clients.guardrail_id, clients.guardrail_version, source, text, grounding, query)
 
 
-def _admit(profile: Profile, clients: Clients, sub: str, session_id: str, question: str) -> tuple[dict | None, int, list[dict]]:
+def _admit(profile: Profile, clients: Clients, sub: str, session_id: str, question: str) -> tuple[dict | None, int, history.Session]:
     """Session size, daily quota and the input guardrail, in that order.
-    Returns (event that ends the turn or None, questions left, past messages)."""
-    past = history.load(clients.memory, clients.memory_id, sub, session_id)
-    if len(past) >= 2 * profile.settings.max_session_turns:
+    Returns (event that ends the turn or None, questions left, the chat so far)."""
+    past = history.load_session(clients.memory, clients.memory_id, sub, session_id)
+    if len(past.messages) >= 2 * profile.settings.max_session_turns:
         return _error("session_full", SESSION_FULL_MESSAGE), 0, past
     allowed, questions_left = user_store.take_question(clients.table, sub, profile.name, profile.settings.daily_limit, clients.today())
     if not allowed:
@@ -443,14 +544,15 @@ def handle(profile: Profile, clients: Clients, payload: dict, authorization: str
 
     # Today's date with every question: models only know roughly when their
     # training ended, so "this week" or "last month" needs it.
-    hints = _context_note(profile, _favorites_of(profile, clients, sub) or {}, clients.sports(), payload.get("sport"), payload.get("event_id"),
-                          _preferences_of(clients, sub, session_id))
+    hints = _context_note(profile, _favorites_of(profile, clients, sub) or {}, clients.sports(), payload.get("sport"), payload.get("event_id"))
     note = f"Today is {_today_note(clients.today(), clients.utc_today())}. {hints}".strip()
-    user_text = f"{question}\n\n<context>{note}</context>"
-    messages = past[-2 * profile.settings.history_turns:] + [{"role": "user", "content": user_text}]
-    turn = _Turn(sub, gen_ai_spans.start_turn(clients.tracer, f"assistant_{profile.name}", session_id, question), question)
+    carried = history.carried(past.results)
+    user_text = f"{question}\n\n<context>{note}</context>" + (f"\n\n{_carried_note(carried)}" if carried else "")
+    messages = past.messages[-2 * profile.settings.history_turns:] + [{"role": "user", "content": user_text}]
+    turn = _Turn(sub, gen_ai_spans.start_turn(clients.tracer, f"assistant_{profile.name}", session_id, question), question,
+                 carried=[r["output"] for r in carried], context=note)
     try:
-        answer = yield from _model_loop(profile, clients, turn, messages)
+        answer = yield from _model_loop(profile, clients, turn, messages, _preferences_of(clients, sub, session_id))
     except Exception:
         logger.exception("Model loop failed")
         gen_ai_spans.end_turn(turn.span, None)
@@ -462,9 +564,10 @@ def handle(profile: Profile, clients: Clients, payload: dict, authorization: str
     blocked, answer = _guard(clients, "OUTPUT", answer or FAILED_MESSAGE, grounding, question)
     gen_ai_spans.end_turn(turn.span, answer)
     if not blocked:
-        history.save(clients.memory, clients.memory_id, sub, session_id, question, answer)
+        # A reformat with no new lookups keeps offering the same data.
+        history.save(clients.memory, clients.memory_id, sub, session_id, question, answer, turn.results or carried)
     _count(profile, clients, sub, "blocked" if blocked else "answered", turn)
     yield {
         "type": "answer", "text": answer, "sources": sorted(set(turn.sources)), "questions_left": questions_left,
-        "blocked": blocked, "favorites": _favorites_of(profile, clients, sub),
+        "blocked": blocked, "favorites": _favorites_of(profile, clients, sub), "metrics": turn.metrics(),
     }

@@ -38,6 +38,7 @@ resource "aws_lambda_function" "assistant_public_tools" {
       PREDICT_READ_FUNCTION_NAME = aws_lambda_function.predict_read.function_name
       SPORT_REGISTRY_TABLE_NAME  = aws_dynamodb_table.sport_registry.name
       RAW_DATA_BUCKET_NAME       = local.raw_bucket_name
+      MODEL_BUCKET_NAME          = local.model_artifacts_bucket
       AWS_ACCOUNT_ID             = var.account_id
     })
   }
@@ -85,6 +86,7 @@ resource "aws_lambda_function" "assistant_admin_tools" {
       ASSISTANT_TABLE_NAME        = aws_dynamodb_table.assistant.name
       SPORT_REGISTRY_TABLE_NAME   = aws_dynamodb_table.sport_registry.name
       TRAINING_STATE_MACHINE_ARN  = aws_sfn_state_machine.training_orchestrator.arn
+      ASSISTANT_LOG_GROUP_PREFIX  = local.assistant_runtime_log_prefix
     })
   }
 

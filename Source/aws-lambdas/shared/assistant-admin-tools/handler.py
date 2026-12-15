@@ -2,9 +2,11 @@
 Assistant admin-tools Lambda: runs the admin agent's cost and traffic tools
 (library.assistant.admin_tools). Invoked only by the admin agent's runtime
 role (Terraform/iam-assistant-agents.tf). Reads the producers' S3 aggregates,
-CloudWatch metrics, the events table (pipeline health), the assistant table's
-usage rows, the sport registry and the training orchestrator's runs; it holds no Cost Explorer or log-read
-permission.
+CloudWatch metrics and alarms, the events table (pipeline health), the
+assistant table's usage rows, the sport registry, the training
+orchestrator's runs, model cards (training results), and two kinds of logs:
+the project's Lambda logs (error lines, redacted) and the assistants' turn
+logs (Logs Insights). It holds no Cost Explorer permission.
 
 Request: {"tool": "<name>", "input": {...}}
 Response: {"ok": true, "result": {...}} or {"ok": false, "error": "..."}.
@@ -26,6 +28,7 @@ logger = logging.getLogger("assistant-admin-tools")
 _cloudwatch = boto3.client("cloudwatch", config=DEFAULT_CONFIG)
 _lambda = boto3.client("lambda", config=DEFAULT_CONFIG)
 _stepfunctions = boto3.client("stepfunctions", config=DEFAULT_CONFIG)
+_logs = boto3.client("logs", config=DEFAULT_CONFIG)
 _dynamodb = boto3.resource("dynamodb", config=DEFAULT_CONFIG)
 _events = _dynamodb.Table(os.environ["EVENTS_TABLE_NAME"])
 _assistant = _dynamodb.Table(os.environ["ASSISTANT_TABLE_NAME"])
@@ -48,6 +51,7 @@ def lambda_handler(event, context):
             api_name=os.environ["API_GATEWAY_NAME"], project=os.environ["PROJECT_NAME"],
             events_table=_events, assistant_table=_assistant, sports=lambda: load_sports(_registry),
             stepfunctions=_stepfunctions, training_state_machine_arn=os.environ["TRAINING_STATE_MACHINE_ARN"],
+            logs=_logs, assistant_log_prefix=os.environ.get("ASSISTANT_LOG_GROUP_PREFIX", ""),
         )
         result = admin_tools.run(name, (event or {}).get("input"), tools_context)
     except ValueError as error:  # includes ToolInputError: a bad tool call

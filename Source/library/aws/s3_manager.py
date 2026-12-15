@@ -76,3 +76,11 @@ class S3Manager:
         for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix, ExpectedBucketOwner=self._owner):
             keys.extend(obj["Key"] for obj in page.get("Contents", []))
         return keys
+
+    def list_prefixes(self, prefix: str) -> list[str]:
+        """The next path segment under prefix ("nfl/" -> ["win-probability", ...]), without listing every key."""
+        names = []
+        paginator = self._client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix, Delimiter="/", ExpectedBucketOwner=self._owner):
+            names.extend(p["Prefix"][len(prefix):].rstrip("/") for p in page.get("CommonPrefixes", []))
+        return names

@@ -54,7 +54,8 @@ def invoke(payload, context):
         if event["type"] in turn_log.TERMINAL:
             sub = agent_core.token_claims(authorization).get("sub")
             turn_logger.info(turn_log.record(PROFILE_NAME, sub, context.session_id, payload or {}, event))
-        yield event
+        # Metrics are for the turn log only.
+        yield {k: v for k, v in event.items() if k != "metrics"}
 
 
 if __name__ == "__main__":

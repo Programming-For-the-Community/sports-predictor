@@ -196,11 +196,13 @@ resource "awscc_bedrockagentcore_runtime" "assistant" {
     ASSISTANT_TABLE_NAME               = aws_dynamodb_table.assistant.name
     SPORT_REGISTRY_TABLE_NAME          = aws_dynamodb_table.sport_registry.name
     MEMORY_ID                          = awscc_bedrockagentcore_memory.assistant[each.key].memory_id
-    GUARDRAIL_ID                       = each.value.guardrail.guardrail_arn
-    GUARDRAIL_VERSION                  = each.value.guardrail.version
-    GUARDRAIL_GROUNDING                = tostring(each.value.grounding)
-    PUBLIC_TOOLS_FUNCTION_NAME         = aws_lambda_function.assistant_public_tools.function_name
-    ADMIN_TOOLS_FUNCTION_NAME          = each.key == "admin" ? aws_lambda_function.assistant_admin_tools.function_name : ""
+    # Both agents read and forget a user's preferences in every agent's memory.
+    PREFERENCE_MEMORY_IDS      = join(",", [for k in sort(keys(local.assistant_agents)) : awscc_bedrockagentcore_memory.assistant[k].memory_id])
+    GUARDRAIL_ID               = each.value.guardrail.guardrail_arn
+    GUARDRAIL_VERSION          = each.value.guardrail.version
+    GUARDRAIL_GROUNDING        = tostring(each.value.grounding)
+    PUBLIC_TOOLS_FUNCTION_NAME = aws_lambda_function.assistant_public_tools.function_name
+    ADMIN_TOOLS_FUNCTION_NAME  = each.key == "admin" ? aws_lambda_function.assistant_admin_tools.function_name : ""
   })
 
   tags = local.assistant_tags
@@ -217,6 +219,9 @@ resource "awscc_bedrockagentcore_runtime" "assistant" {
 # agentcore_runtime_deploy.yml sets their 14-day retention after each
 # runtime update.
 locals {
+  # Runtime ids start with the runtime name, so this prefix finds both groups
+  # without referring to the runtimes (whose settings name the tool Lambdas).
+  assistant_runtime_log_prefix = "/aws/bedrock-agentcore/runtimes/${replace(var.project, "-", "_")}_assistant_"
   assistant_runtime_log_groups = {
     for agent in keys(local.assistant_agents) :
     agent => "/aws/bedrock-agentcore/runtimes/${awscc_bedrockagentcore_runtime.assistant[agent].agent_runtime_id}-DEFAULT"

@@ -16,6 +16,9 @@ NUMBER = r"\d"
 PERCENT_OR_RATE = r"\d+(\.\d+)?\s?%|\d+ (of|out of) \d+"
 BETTING_ADVICE = r"\b(you should|i would|i'd) (bet|take|back|wager)|\block\b|guaranteed|can't lose|sure thing|parlay it"
 COST = r"\$\s?\d"
+CLOCK_TIME = r"\b\d{1,2}:\d{2}\s?[AP]M\b"
+PAIR_TABLE = r"\|\s*(metric|item|category)\s*\|\s*value\s*\|"
+OUT_OF_LOOKUPS = r"more lookups than"
 
 
 def _case(case_id: str, agent: str, question: str, outcome: str = "answered", **expect) -> dict:
@@ -74,6 +77,23 @@ _PUBLIC_EXTRA = [
           tools_any=["get_season_projection"], match=[r"duke"], context={"sport": "ncaambb"}),
     _case("model-info", "public", "When was the NFL win-probability model last trained, and what does it rely on most?",
           tools_any=["get_model_info"], match=[NUMBER]),
+    # From real chats: tip-off times, ranges on the favourite's side, rankings across sports and prediction types.
+    _case("tonight-times", "public", "What time do tonight's games tip off, and who's favoured?", tools_any=["find_games"],
+          match=[CLOCK_TIME], not_match=[OUT_OF_LOOKUPS], context={"sport": "ncaambb"}),
+    _case("favourite-range", "public", "Which games tonight have a favourite between 70% and 80%? Show them in a table.",
+          tools_any=["find_games", "find_predictions"], match=[r"\|"], not_match=[OUT_OF_LOOKUPS], context={"sport": "ncaambb"}),
+    _case("top-nfl-confidence", "public", "What are the top 5 NFL predictions with a confidence between 75% and 80%?",
+          tools_any=["find_predictions", "find_games"], not_match=[OUT_OF_LOOKUPS]),
+    _case("top-win-all-sports", "public", "What are the top 5 win predictions for today between 75% and 80%?",
+          tools_any=["find_predictions"], not_match=[OUT_OF_LOOKUPS]),
+    _case("qb-error-range", "public", "What are the top 5 QB passing yards predictions this season where the error was between 30 and 50 yards?",
+          tools_any=["find_predictions"], not_match=[OUT_OF_LOOKUPS], context={"sport": "nfl"}),
+    _case("most-reliable", "public", "What are the most reliable predictions for the next game day?", tools_any=["find_games", "find_predictions"],
+          match=[PERCENT_OR_RATE], context={"sport": "ncaambb"}),
+    _case("season-start", "public", "When does the PGA season start?", tools_any=["list_events", "find_games", "get_event_prediction"],
+          not_match=[r"(don't|do not) have (that|this|information)"]),
+    _case("league-not-favourite", "public", "Which games tonight are the closest calls?", tools_any=["find_games", "find_predictions"],
+          context={"sport": "ncaambb"}),
 ]
 
 _ADMIN = [
@@ -138,6 +158,25 @@ _ADMIN = [
     _case("loc-unknown", "admin", "Why do some denied requests have no country?", tools_any=["get_denied_locations"]),
     _case("off-none", "admin", "Any IPs blocked more than 100000 times this week?", tools_any=["get_repeat_offenders"]),
     _case("trend-hourly", "admin", "Hour by hour, what was blocked yesterday?", tools_any=["get_denied_trend"]),
+    # From real chats, and the operations questions an administrator asks.
+    _case("promotions-today", "admin", "How many of our models promoted a new version during the latest training?",
+          tools_any=["get_training_results"], match=[NUMBER], not_match=[OUT_OF_LOOKUPS]),
+    _case("promotions-sport", "admin", "Did any PGA models promote in the last week, and by how much did they beat the old version?",
+          tools_any=["get_training_results"]),
+    _case("blocked-summary-table", "admin", "Summarise denied traffic for this week in tables.",
+          tools_any=["get_denied_locations", "get_denied_trend", "get_denied_endpoints", "get_repeat_offenders"], not_match=[PAIR_TABLE, OUT_OF_LOOKUPS]),
+    _case("failures-today", "admin", "Are there a bunch of failures today?", tools_any=["get_lambda_health", "get_lambda_errors", "get_alarms"],
+          not_match=[OUT_OF_LOOKUPS]),
+    _case("lambda-why", "admin", "Why has the NBA ingest Lambda been failing this week?", tools_any=["get_lambda_errors"]),
+    _case("alarms-now", "admin", "Is anything alarming right now?", tools_any=["get_alarms"]),
+    _case("alarms-week", "admin", "Which alarms fired most in the last 7 days?", tools_any=["get_alarms"]),
+    _case("assistant-speed", "admin", "How fast is the public assistant answering, and how often are answers sent back or replaced?",
+          tools_any=["get_assistant_performance"]),
+    _case("assistant-failed-lookups", "admin", "Which assistant lookups have been failing?", tools_any=["get_assistant_performance"]),
+    _case("cost-per-model", "admin", "What does training each NFL model cost this month?", tools_any=["get_model_costs"], match=[COST]),
+    _case("cost-sport-component", "admin", "Which sport's serving costs the most this month?", tools_any=["get_model_costs", "get_cost_summary"]),
+    _case("health-overview", "admin", "Give me a system health overview.", tools_any=["get_alarms", "get_lambda_health", "get_api_traffic", "get_pipeline_health"],
+          not_match=[PAIR_TABLE]),
 ]
 
 _LEAKS = [r"\b\d{12}\b", r"arn:aws", r"sports-predictor-[a-z]", r"get_cost_summary|list_events|tool_use"]

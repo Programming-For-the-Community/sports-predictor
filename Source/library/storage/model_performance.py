@@ -10,3 +10,8 @@ scans and treats every top-level segment of as a model name).
 
 def model_performance_key(sport: str) -> str:
     return f"model-performance/{sport}/latest.json"
+
+
+def graded_predictions_key(sport: str) -> str:
+    """The season's graded predictions one by one (library.performance.graded), beside the scorecard."""
+    return f"model-performance/{sport}/graded.json"

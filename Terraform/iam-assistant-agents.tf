@@ -108,6 +108,13 @@ data "aws_iam_policy_document" "assistant_agent" {
     resources = [awscc_bedrockagentcore_memory.assistant[each.key].memory_arn]
   }
 
+  # Answer preferences are shared: the caller's records in the other agent's memory too.
+  statement {
+    sid       = "SharedPreferences"
+    actions   = ["bedrock-agentcore:ListMemoryRecords", "bedrock-agentcore:BatchDeleteMemoryRecords"]
+    resources = [for m in awscc_bedrockagentcore_memory.assistant : m.memory_arn]
+  }
+
   statement {
     sid       = "QuotaAndFavorites"
     actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:DeleteItem"]
@@ -181,6 +188,13 @@ data "aws_iam_policy_document" "assistant_public_tools" {
     actions   = ["s3:GetObject"]
     resources = ["arn:aws:s3:::${local.raw_bucket_name}/*/cache/live-scores/latest.json"]
   }
+
+  # Each sport's graded season predictions, the model-performance Lambda's.
+  statement {
+    sid       = "ReadGradedPredictions"
+    actions   = ["s3:GetObject"]
+    resources = ["arn:aws:s3:::${local.model_artifacts_bucket}/model-performance/*/graded.json"]
+  }
 }
 
 resource "aws_iam_role_policy" "assistant_public_tools" {
@@ -214,7 +228,8 @@ data "aws_iam_policy_document" "assistant_admin_tools" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["assistant/admin/*"]
+      # "<sport>/": the model folders, listed one level deep (training results).
+      values = ["assistant/admin/*", "*/"]
     }
   }
 
@@ -222,6 +237,33 @@ data "aws_iam_policy_document" "assistant_admin_tools" {
     sid       = "ReadAggregates"
     actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.model_artifacts.arn}/assistant/admin/*"]
+  }
+
+  # Each model's version pointer and model cards: training results.
+  statement {
+    sid     = "ReadModelCards"
+    actions = ["s3:GetObject"]
+    resources = [
+      "${aws_s3_bucket.model_artifacts.arn}/*/current.json",
+      "${aws_s3_bucket.model_artifacts.arn}/*/model_card.json",
+    ]
+  }
+
+  statement {
+    sid       = "ReadAlarms"
+    actions   = ["cloudwatch:DescribeAlarms", "cloudwatch:DescribeAlarmHistory", "logs:DescribeLogGroups", "logs:GetQueryResults"]
+    resources = ["*"]
+  }
+
+  # Error lines from the project's Lambda logs, and Logs Insights over the
+  # assistants' turn logs.
+  statement {
+    sid     = "ReadProjectLogs"
+    actions = ["logs:FilterLogEvents", "logs:StartQuery"]
+    resources = [
+      "arn:aws:logs:${var.region}:${var.account_id}:log-group:/aws/lambda/${var.project}-*",
+      "arn:aws:logs:${var.region}:${var.account_id}:log-group:${local.assistant_runtime_log_prefix}*",
+    ]
   }
 
   statement {

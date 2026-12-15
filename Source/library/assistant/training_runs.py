@@ -81,7 +81,8 @@ def _run(sfn, execution: dict) -> tuple[dict, list[dict]]:
     return run, tasks
 
 
-def report(sfn, arn: str, start: date, end: date, sport: str | None = None) -> dict:
+def report(sfn, arn: str, start: date, end: date, sport: str | None = None, all_models: bool = False) -> dict:
+    """all_models adds every model's total training minutes (all_models), for cost shares."""
     begin = datetime.combine(start, time.min, tzinfo=UTC)
     finish = datetime.combine(end + timedelta(days=1), time.min, tzinfo=UTC)
     runs, per_model = [], defaultdict(list)
@@ -94,10 +95,13 @@ def report(sfn, arn: str, start: date, end: date, sport: str | None = None) -> d
     finished = [r["wall_minutes"] for r in runs if r["status"] == "SUCCEEDED" and r["wall_minutes"] is not None]
     models = sorted(({"sport": s, "model": m, "runs": len(v), "avg_minutes": round(sum(v) / len(v), 1), "max_minutes": max(v)}
                      for (s, m), v in per_model.items()), key=lambda row: -row["avg_minutes"])
-    return {
+    result = {
         "start_date": start.isoformat(), "end_date": end.isoformat(), "runs": runs,
         "summary": {"runs": len(runs), "succeeded": len(finished),
                     "avg_wall_minutes_of_succeeded_runs": round(sum(finished) / len(finished), 1) if finished else None},
         "slowest_models": models[:MODEL_ROWS],
         "note": "wall_minutes is a whole run, start to finish, with sports training side by side; a model's minutes are its own ECS task.",
     }
+    if all_models:
+        result["all_models"] = [{"sport": s, "model": m, "total_minutes": sum(v)} for (s, m), v in per_model.items()]
+    return result

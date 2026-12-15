@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timezone
 
-from library.assistant import cost_tools, metric_tools, pipeline_health, traffic_tools, training_runs, usage
+from library.assistant import cost_tools, metric_tools, ops_tools, pipeline_health, traffic_tools, training_results, training_runs, usage
 from library.assistant.date_ranges import eastern_today, requested_range
 from library.assistant.settings import ToolSettings
 from library.assistant.tool_specs import ADMIN_TOOL_NAMES, validate
@@ -32,6 +32,9 @@ class AdminContext:
     today: Callable[[], object] = field(default=eastern_today)
     stepfunctions: object = None
     training_state_machine_arn: str = ""
+    logs: object = None
+    # Log group name prefix of the assistants' runtimes (one group each).
+    assistant_log_prefix: str = ""
 
 
 def _pipeline(ctx: AdminContext, args: dict) -> dict:
@@ -42,6 +45,16 @@ def _pipeline(ctx: AdminContext, args: dict) -> dict:
 def _training(ctx: AdminContext, args: dict) -> dict:
     start, end = requested_range(args, 30)
     return training_runs.report(ctx.stepfunctions, ctx.training_state_machine_arn, start, end, args.get("sport"))
+
+
+def _training_results(ctx: AdminContext, args: dict) -> dict:
+    start, end = requested_range(args, 7)
+    sports = [args["sport"]] if args.get("sport") else ctx.sports()
+    begin = datetime.combine(start, datetime.min.time(), tzinfo=UTC)
+    finish = datetime.combine(end, datetime.max.time(), tzinfo=UTC)
+    running = [e["startDate"].astimezone(UTC).strftime("%Y-%m-%d %H:%M")
+               for e in training_runs._executions(ctx.stepfunctions, ctx.training_state_machine_arn, begin, finish) if e["status"] == "RUNNING"]
+    return training_results.report(ctx.s3, sports, start, end, running)
 
 
 def _usage(ctx: AdminContext, args: dict) -> dict:
@@ -60,6 +73,11 @@ _TOOLS = {
     "get_pipeline_health": _pipeline,
     "get_assistant_usage": _usage,
     "get_training_runs": _training,
+    "get_training_results": _training_results,
+    "get_alarms": lambda ctx, args: ops_tools.alarms(args, ctx.cloudwatch, ctx.project),
+    "get_lambda_errors": lambda ctx, args: ops_tools.lambda_errors(args, ctx.cloudwatch, ctx.lambda_client, ctx.logs, ctx.project),
+    "get_assistant_performance": lambda ctx, args: ops_tools.assistant_performance(args, ctx.logs, ctx.assistant_log_prefix),
+    "get_model_costs": lambda ctx, args: ops_tools.model_costs(ctx.s3, ctx.stepfunctions, ctx.training_state_machine_arn, args),
 }
 
 

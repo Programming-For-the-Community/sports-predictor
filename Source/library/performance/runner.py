@@ -12,11 +12,11 @@ from datetime import date, timedelta
 
 from boto3.dynamodb.conditions import Key
 
-from library.performance import conferences, field_events, teams
+from library.performance import conferences, field_events, graded, teams
 from library.performance.head_to_head import build_head_to_head_scorecard
 from library.serving.common import list_models
 from library.serving.prediction_snapshots import event_prediction_rows
-from library.storage.model_performance import model_performance_key
+from library.storage.model_performance import graded_predictions_key, model_performance_key
 
 # Wide enough to reach the start of any sport's current season (they all begin
 # within the previous 12 months); the season filter below does the real scoping.
@@ -72,12 +72,10 @@ def _run_head_to_head_sport(sport: str, storage, predictions_table, s3, today: d
     with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as executor:
         rows_by_event = {e["event_key"]: rows for e, rows in zip(events, executor.map(_rows, events))}
 
-        def _stats(event_key: str) -> dict[str, dict]:
-            return {row["entity_id"]: row.get("stat_line", {}) for row in storage.get_player_game_stats_for_event(event_key)}
-
         # Only events with player-prop predictions need their stat lines.
         with_props = [key for key, rows in rows_by_event.items() if any(r["model_key"].startswith(_PROP_ROW_MARKER) for r in rows)]
-        stats_by_event = dict(zip(with_props, executor.map(_stats, with_props)))
+        stat_rows_by_event = dict(zip(with_props, executor.map(storage.get_player_game_stats_for_event, with_props)))
+    stats_by_event = {key: {row["entity_id"]: row.get("stat_line", {}) for row in stat_rows} for key, stat_rows in stat_rows_by_event.items()}
 
     document = build_head_to_head_scorecard(
         sport, season, events, rows_by_event, stats_by_event, list_models(s3, sport)["models"], _next_event(storage, sport, today),
@@ -86,7 +84,20 @@ def _run_head_to_head_sport(sport: str, storage, predictions_table, s3, today: d
     _add_team_breakdowns(storage, sport, document, events, rows_by_event, today)
     _name_best(storage, sport, document)
     s3.put_json(model_performance_key(sport), document)
+    _write_graded(storage, sport, s3, season, events, rows_by_event, stat_rows_by_event)
     return document
+
+
+def _write_graded(storage, sport: str, s3, season, events: list[dict], rows_by_event: dict, stat_rows_by_event: dict) -> None:
+    """The season's graded predictions one by one (library.performance.graded),
+    with team and player names from one batched entity read."""
+    players = {row["entity_id"] for stat_rows in stat_rows_by_event.values() for row in stat_rows if row.get("entity_id")}
+    team_ids = {row.get("team_id") for stat_rows in stat_rows_by_event.values() for row in stat_rows if row.get("team_id")}
+    refs = conferences.team_refs(events) + [(t, "team") for t in team_ids] + [(p, "player") for p in players]
+    entities = storage.get_entities(sport, refs) if refs else {}
+    names = {entity_id: (entities.get((entity_id, "player")) or {}).get("name") for entity_id in players}
+    rows = graded.build(events, rows_by_event, stat_rows_by_event, names, entities)
+    s3.put_json(graded_predictions_key(sport), {"sport": sport, "season": season, "predictions": rows})
 
 
 def _add_team_breakdowns(storage, sport: str, document: dict, events: list[dict], rows_by_event: dict[str, list[dict]], today: date) -> None:

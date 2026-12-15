@@ -10,11 +10,14 @@ an error is a message for the model, not an exception.
 Sports are the sport registry's (library.assistant.sports). Every tool
 reads through predict-read, the Lambda behind the app's own
 routes, with an API-Gateway-shaped request; get_live_scores also reads the
-live-score cache each sport's live-scores Lambda keeps in the raw bucket.
+live-score cache each sport's live-scores Lambda keeps in the raw bucket, and
+find_predictions the season's graded predictions the model-performance
+Lambda writes to the model bucket.
 """
 import json
 import logging
 import os
+import time
 from datetime import UTC, datetime, timezone
 
 import boto3
@@ -26,6 +29,7 @@ from library.assistant.settings import ToolSettings
 from library.assistant.sports import load_sports
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.aws.s3_manager import S3Manager
+from library.storage.model_performance import graded_predictions_key
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", force=True)  # AWS Lambda pre-attaches a root handler, so basicConfig() is otherwise a silent no-op
 logger = logging.getLogger("assistant-public-tools")
@@ -34,6 +38,10 @@ logger = logging.getLogger("assistant-public-tools")
 _lambda = boto3.client("lambda", config=DEFAULT_CONFIG.merge(Config(read_timeout=30)))
 _registry = boto3.resource("dynamodb", config=DEFAULT_CONFIG).Table(os.environ["SPORT_REGISTRY_TABLE_NAME"])
 _raw: S3Manager | None = None
+_models: S3Manager | None = None
+# The graded file changes once a day: a warm container keeps each sport's for this long.
+GRADED_CACHE_SECONDS = 600
+_graded_cache: dict[str, tuple[float, dict | None]] = {}
 # Live caches older than this are from a finished poll window, not live play.
 LIVE_STALE_SECONDS = 300
 
@@ -60,10 +68,25 @@ def _read_live(sport: str) -> dict | None:
     return cache if (datetime.now(UTC) - fetched).total_seconds() <= LIVE_STALE_SECONDS else None
 
 
+def _read_graded(sport: str) -> dict | None:
+    """The sport's graded season predictions, None when it has none."""
+    global _models
+    cached = _graded_cache.get(sport)
+    if cached and time.monotonic() - cached[0] < GRADED_CACHE_SECONDS:
+        return cached[1]
+    _models = _models or S3Manager(os.environ["MODEL_BUCKET_NAME"])
+    try:
+        document = _models.get_json(graded_predictions_key(sport))
+    except ClientError:
+        document = None
+    _graded_cache[sport] = (time.monotonic(), document)
+    return document
+
+
 def lambda_handler(event, context):
     name = (event or {}).get("tool", "")
     try:
-        result = public_tools.run(name, (event or {}).get("input"), _read_predict, load_sports(_registry), ToolSettings.from_env(), _read_live)
+        result = public_tools.run(name, (event or {}).get("input"), _read_predict, load_sports(_registry), ToolSettings.from_env(), _read_live, _read_graded)
     except ValueError as error:  # includes ToolInputError: a bad tool call
         logger.info("Rejected %s: %s", name, error)
         return {"ok": False, "error": str(error)}

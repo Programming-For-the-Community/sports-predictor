@@ -16,7 +16,7 @@ SETTINGS = ToolSettings(max_rows=25, max_result_chars=12_000, max_trend_points=4
 def test_the_public_agent_tools_never_include_an_admin_tool():
     assert not tool_specs.PUBLIC_TOOL_NAMES & tool_specs.ADMIN_TOOL_NAMES
     public = {t["name"] for t in tool_specs.anthropic_tools(tool_specs.PUBLIC_TOOL_NAMES | tool_specs.FAVORITE_TOOL_NAMES, SPORTS)}
-    assert public == {"list_events", "get_event_prediction", "get_model_performance", "get_season_projection", "get_live_scores", "get_model_info", "get_performance_overview", "save_favorite", "clear_favorites"}
+    assert public == {"find_games", "find_predictions", "list_events", "get_event_prediction", "get_model_performance", "get_season_projection", "get_live_scores", "get_model_info", "get_performance_overview", "save_favorite", "clear_favorites"}
 
 
 def test_sports_come_from_the_registry_list():

@@ -208,3 +208,23 @@ class TestSeasonScope:
 
             assert storage.requested[2] < f"{today.year - 1}-{today.month:02d}-{today.day:02d}"
             assert "window_days" not in document
+
+
+def test_the_seasons_graded_predictions_are_stored_one_by_one_with_names():
+    event = _season_event("1", 2026, scores=(20, 27))
+    event["event_id"] = "401"
+    rows = _rows(win_probability=0.7, margin=5.0, home=24.0, away=19.0) + [_row("MODEL#player-prop-passing-yards#v4#PLAYER#p1", {"value": 250.0})]
+    storage = _Storage([event], {event["event_key"]: [{"entity_id": "p1", "team_id": "h", "stat_line": {"passing_yards": 210}}]})
+
+    _, s3 = _run(storage, _Table({event["event_key"]: rows}))
+
+    graded = s3.written["model-performance/nfl/graded.json"]
+    assert graded["season"] == 2026
+    by_type = {row["type"]: row for row in graded["predictions"]}
+    assert by_type["win"] == {"event_id": "401", "date": "2026-09-27", "matchup": "A at H", "type": "win", "pick": "H",
+                              "confidence_pct": 70, "correct": False, "winner": "A"}
+    # Picked home by 5, away won by 7: 12 apart.
+    assert (by_type["margin"]["prediction"], by_type["margin"]["actual"], by_type["margin"]["error"]) == ("H -5.0", "A -7", 12.0)
+    assert (by_type["total"]["predicted"], by_type["total"]["actual"], by_type["total"]["error"]) == (43.0, 47, 4.0)
+    assert by_type["passing_yards"] == {"event_id": "401", "date": "2026-09-27", "matchup": "A at H", "type": "passing_yards",
+                                        "player": "Name p1", "team": "H", "predicted": 250.0, "actual": 210, "error": 40.0}

@@ -93,6 +93,7 @@ def build_clients(env: Mapping[str, str], model) -> agent_core.Clients:
         guardrail_id=env["GUARDRAIL_ID"],
         guardrail_version=env["GUARDRAIL_VERSION"],
         memory_id=env["MEMORY_ID"],
+        preference_memory_ids=tuple(m for m in (env.get("PREFERENCE_MEMORY_IDS") or "").split(",") if m),
         grounding=env.get("GUARDRAIL_GROUNDING") == "true",
     )
 
