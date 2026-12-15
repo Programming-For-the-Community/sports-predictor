@@ -14,6 +14,7 @@ class TeamStanding {
     required this.playoffProbability,
     required this.championshipProbability,
     this.playInProbability,
+    this.name,
     this.abbreviation,
     this.currentRank,
     this.modelRank,
@@ -22,6 +23,7 @@ class TeamStanding {
 
   final String teamId;
   // Off the team entity; null for an unseeded entity.
+  final String? name;
   final String? abbreviation;
   final String? color;
   // NCAAFB/NCAA MBB only -- the real current national ranking (CFBD's
@@ -78,6 +80,7 @@ class TeamStanding {
         playoffProbability: _playoffProbability(json),
         championshipProbability: _championshipProbability(json),
         playInProbability: (json['play_in_probability'] as num?)?.toDouble(),
+        name: json['name'] as String?,
         abbreviation: json['abbreviation'] as String?,
         currentRank: json['current_rank'] as int?,
         modelRank: json['model_rank'] as int?,

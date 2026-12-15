@@ -5,6 +5,7 @@ import '../../core/models/upset.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/widgets/pick_labels.dart';
+import '../../core/widgets/team_abbreviation.dart';
 import '../../core/widgets/team_color_dot.dart';
 import '../../static/nfl_team_colors.dart';
 
@@ -130,7 +131,8 @@ class _BracketTeamRow extends StatelessWidget {
         ],
       );
     }
-    final info = teamDisplayFor(sport, id, teamNames[id]?.abbreviation, apiColor: teamNames[id]?.color);
+    final names = teamNames[id];
+    final info = teamDisplayFor(sport, id, names?.abbreviation, apiColor: names?.color, name: names?.name);
     final chance = this.chance;
     return Row(
       children: [
@@ -138,8 +140,8 @@ class _BracketTeamRow extends StatelessWidget {
         TeamColorDot(color: info.primary),
         if (info.primary != null) const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            info.abbreviation,
+          child: TeamAbbreviation(
+            info,
             style: AppTextStyles.body(color: isWinner ? AppColors.ink : AppColors.inkSub),
             overflow: TextOverflow.ellipsis,
           ),

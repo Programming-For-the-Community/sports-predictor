@@ -4,6 +4,7 @@ import '../../core/models/season_projection.dart';
 import '../../core/models/sport_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/widgets/team_abbreviation.dart';
 import '../../core/widgets/team_color_dot.dart';
 import '../../static/nfl_team_colors.dart';
 import '../../core/widgets/fit_text.dart';
@@ -79,13 +80,13 @@ Widget _rankCell(BuildContext context, String sport, TeamStanding team) {
 }
 
 Widget _teamCell(BuildContext context, String sport, TeamStanding team) {
-  final info = teamDisplayFor(sport, team.teamId, team.abbreviation, apiColor: team.color);
+  final info = teamDisplayFor(sport, team.teamId, team.abbreviation, apiColor: team.color, name: team.name);
   return Row(
     children: [
       TeamColorDot(color: info.primary),
       if (info.primary != null) const SizedBox(width: 10),
       Flexible(
-        child: Text(info.abbreviation, style: AppTextStyles.body(color: AppColors.ink)),
+        child: TeamAbbreviation(info, style: AppTextStyles.body(color: AppColors.ink)),
       ),
     ],
   );

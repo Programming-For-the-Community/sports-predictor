@@ -12,6 +12,7 @@ import 'game_row.dart' show clockLabel, localTimezoneLabel;
 import 'live_status_pill.dart';
 import 'pick_labels.dart';
 import 'possession_ball.dart';
+import 'team_abbreviation.dart';
 import 'team_color_dot.dart';
 import 'win_probability_bar.dart';
 
@@ -232,7 +233,7 @@ class _Side extends StatelessWidget {
             children: [
               TeamColorDot(color: team.primary, size: 10),
               const SizedBox(width: 8),
-              Text(team.abbreviation, style: AppTextStyles.cardTitle(color: dimmed ? AppColors.inkSub : AppColors.ink)),
+              TeamAbbreviation(team, style: AppTextStyles.cardTitle(color: dimmed ? AppColors.inkSub : AppColors.ink)),
               if (hasBall) ...[const SizedBox(width: 8), const PossessionBall()],
             ],
           ),

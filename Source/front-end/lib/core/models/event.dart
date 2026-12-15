@@ -21,12 +21,14 @@ class ParticipantResult {
 class Participant {
   const Participant({
     required this.entityId, required this.role, required this.result,
-    this.abbreviation, this.conference, this.color,
+    this.name, this.abbreviation, this.conference, this.color,
   });
 
   final String entityId;
   final String role; // 'home' or 'away'
   final ParticipantResult? result; // null until the event is completed
+  // Full team/school name off the team entity.
+  final String? name;
   // Off the participant's own team entity -- null on an entity that's
   // never been seeded. NFL prefers its own static/nfl_team_colors.dart
   // table (real brand colors); every other sport uses this as its only
@@ -45,6 +47,7 @@ class Participant {
         entityId: json['entity_id'] as String,
         role: json['role'] as String,
         result: json['result'] != null ? ParticipantResult.fromJson(json['result'] as Map<String, dynamic>) : null,
+        name: json['name'] as String?,
         abbreviation: json['abbreviation'] as String?,
         conference: json['conference'] as String?,
         color: json['color'] as String?,

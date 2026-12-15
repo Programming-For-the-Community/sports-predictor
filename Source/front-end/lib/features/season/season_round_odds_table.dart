@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/models/season_projection.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/widgets/team_abbreviation.dart';
 import '../../core/widgets/team_color_dot.dart';
 import '../../static/nfl_team_colors.dart';
 import 'season_bracket_legend.dart';
@@ -174,7 +175,8 @@ class _RoundOddsCard extends StatelessWidget {
       );
 
   Widget _team(RoundOddsRow row) {
-    final info = teamDisplayFor(sport, row.teamId, teamNames[row.teamId]?.abbreviation, apiColor: teamNames[row.teamId]?.color);
+    final names = teamNames[row.teamId];
+    final info = teamDisplayFor(sport, row.teamId, names?.abbreviation, apiColor: names?.color, name: names?.name);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
@@ -185,7 +187,7 @@ class _RoundOddsCard extends StatelessWidget {
           ),
           TeamColorDot(color: info.primary),
           if (info.primary != null) const SizedBox(width: 6),
-          Text(info.abbreviation, style: _teamStyle),
+          TeamAbbreviation(info, style: _teamStyle),
         ],
       ),
     );

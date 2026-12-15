@@ -7,8 +7,10 @@ import '../core/models/sport_config.dart';
 /// by ESPN's numeric team_id. No other sport has an equivalent table --
 /// see teamDisplay below for how everyone else is handled.
 class NflTeam {
-  const NflTeam(this.abbreviation, this.primary);
+  const NflTeam(this.abbreviation, this.primary, {this.name});
   final String abbreviation;
+  // Full team/school name; null when the API didn't send one.
+  final String? name;
   // Null means "no official color for this team" -- TeamColorDot omits
   // itself entirely rather than guess.
   final Color? primary;
@@ -70,14 +72,16 @@ Color? _parseApiColor(String? hex) {
 /// show an arbitrary made-up color. Takes the raw fields rather than a
 /// Participant so both event-shaped callers (teamDisplay below) and
 /// standings/bracket/cup rows share one rule.
-NflTeam teamDisplayFor(String sport, String entityId, String? abbreviation, {String? apiColor}) {
+NflTeam teamDisplayFor(String sport, String entityId, String? abbreviation, {String? apiColor, String? name}) {
   if (sport == SportIds.nfl) {
     final known = kNflTeams[entityId];
-    if (known != null) return known;
+    if (known != null) return NflTeam(known.abbreviation, known.primary, name: name);
   }
-  return NflTeam(abbreviation ?? entityId, _parseApiColor(apiColor));
+  return NflTeam(abbreviation ?? entityId, _parseApiColor(apiColor), name: name);
 }
 
 /// See Participant.abbreviation/.color for where the fallback values come from.
 NflTeam teamDisplay(String sport, Participant participant) =>
-    teamDisplayFor(sport, participant.entityId, participant.abbreviation, apiColor: participant.color);
+    teamDisplayFor(
+      sport, participant.entityId, participant.abbreviation, apiColor: participant.color, name: participant.name,
+    );

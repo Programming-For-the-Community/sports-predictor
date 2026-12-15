@@ -18,6 +18,7 @@ import 'pick_labels.dart';
 import 'possession_ball.dart';
 import 'prediction_computing_retry.dart';
 import 'prediction_freshness_badge.dart';
+import 'team_abbreviation.dart';
 import 'team_color_dot.dart';
 import 'win_probability_bar.dart';
 
@@ -414,7 +415,7 @@ class _Teams extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(team.abbreviation, style: AppTextStyles.body(color: ink), maxLines: 1),
+                  TeamAbbreviation(team, style: AppTextStyles.body(color: ink), maxLines: 1),
                   if (hasBall == true) ...[const SizedBox(width: 6), const PossessionBall()],
                 ],
               ),

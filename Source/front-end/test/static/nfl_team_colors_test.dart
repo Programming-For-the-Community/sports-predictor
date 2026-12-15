@@ -31,6 +31,19 @@ void main() {
       expect(info.abbreviation, 'BOS');
     });
 
+    test('NFL keeps its static abbreviation and carries the API name', () {
+      final info = teamDisplayFor('nfl', '12', 'XYZ', name: 'Kansas City Chiefs');
+
+      expect(info.abbreviation, 'KC');
+      expect(info.name, 'Kansas City Chiefs');
+    });
+
+    test('a non-NFL sport carries the API name', () {
+      final info = teamDisplayFor('ncaafb', '333', 'ALA', name: 'Alabama Crimson Tide');
+
+      expect(info.name, 'Alabama Crimson Tide');
+    });
+
     test('a malformed apiColor degrades to no dot rather than throwing', () {
       final info = teamDisplayFor('nba', '2', 'BOS', apiColor: 'not-a-color');
 
