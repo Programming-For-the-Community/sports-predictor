@@ -11,13 +11,13 @@ _model_bucket/_predictions_table before and after every test here.
 """
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 import live_features
-from library.serving import model_loader
 import nfl_predict
+import pytest
 import season_projection
 import season_simulation
+
+from library.serving import model_loader
 
 
 def _model_card(version: int) -> dict:

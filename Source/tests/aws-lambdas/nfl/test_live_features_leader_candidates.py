@@ -9,9 +9,8 @@ that same feature). FeatureStorage is mocked.
 from datetime import date
 from unittest.mock import MagicMock
 
-import pytest
-
 import live_features
+import pytest
 
 
 def _event(

@@ -11,9 +11,10 @@ takes effect (the lookup happens in each sport's own module globals, not
 baked in here).
 """
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import live_features
+
 from library.features import basketball_live
 from library.schema.keys import entity_key as build_entity_key
 from library.schema.keys import event_key as build_event_key
@@ -47,7 +48,7 @@ def record_prediction(predictions_table, event_key_value: str, model_key: str, v
         "event_key": event_key_value,
         "model_key": model_key,
         "predicted_value": value,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     })
 
 
@@ -225,7 +226,7 @@ def predict_event(
         "event_key": event_key_value,
         "predictions": predictions,
         "leaders": leaders_fn(storage, s3, predictions_table, event_key_value, events=events),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -251,7 +252,7 @@ def predict_player_prop(
         "entity_key": entity_key_value,
         "stat": target_stat,
         "prediction": {"value": value, "model_version": model_card["version"]},
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -328,7 +329,7 @@ def snapshot_event(storage, s3, predictions_table, event_id: str, sport: str, pr
     players scored earlier on demand, are left out. Returns the number of
     rows snapshotted; 0 when the compute recorded nothing (event not ingested,
     no promoted model)."""
-    started = datetime.now(timezone.utc).isoformat()
+    started = datetime.now(UTC).isoformat()
     event_key_value = build_event_key(sport, event_id)
     with serving_features.capturing() as captured:
         compute_and_cache_event(storage, s3, predictions_table, event_id, sport, predict_event_fn)

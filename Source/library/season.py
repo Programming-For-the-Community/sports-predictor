@@ -8,12 +8,12 @@ bounds themselves are static per-sport config (Terraform/dynamodb-sport-
 registry.tf's season_start/season_end), so this recomputes year-agnostic
 month-day membership on every run instead of ever storing an on/off bit.
 """
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 
 
 def current_month_day(today: date | None = None) -> str:
     """Today's "MM-DD", in UTC unless `today` is given (tests only)."""
-    today = today or datetime.now(timezone.utc).date()
+    today = today or datetime.now(UTC).date()
     return today.strftime("%m-%d")
 
 

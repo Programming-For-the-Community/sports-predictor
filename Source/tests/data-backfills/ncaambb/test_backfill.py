@@ -20,9 +20,8 @@ directory onto sys.path).
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 import backfill
+import pytest
 
 
 def _event(event_id="1", season_type=2, season_year=2026, completed=True):

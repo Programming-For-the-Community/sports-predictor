@@ -5,8 +5,8 @@ reads) cut to one row per model.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable
 
 Reader = Callable[[str, dict, dict], tuple[int, dict]]
 # Sports read at once: each is a predict-read invocation, which shares the

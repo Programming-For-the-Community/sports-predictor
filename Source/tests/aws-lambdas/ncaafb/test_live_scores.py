@@ -12,13 +12,12 @@ so there's no separate matching logic here to test.
 live_scores is registered on sys.path by conftest.py.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
-
 import live_scores
+from botocore.exceptions import ClientError
 
 BUCKET = "test-bucket"
 SPORT = "ncaafb"
@@ -82,35 +81,35 @@ def _espn_summary(event_id: str) -> dict:
 
 class TestCandidateEvents:
     def test_excludes_an_event_more_than_15_minutes_before_kickoff(self):
-        now = datetime(2026, 9, 14, 17, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 14, 17, 0, tzinfo=UTC)
 
         candidates = live_scores._candidate_events([_event("1", "2026-09-14T17:16:00Z")], now, set())
 
         assert candidates == []
 
     def test_includes_an_event_within_15_minutes_of_kickoff(self):
-        now = datetime(2026, 9, 14, 17, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 14, 17, 0, tzinfo=UTC)
 
         candidates = live_scores._candidate_events([_event("1", "2026-09-14T17:14:00Z")], now, set())
 
         assert [e["event_id"] for e in candidates] == ["1"]
 
     def test_excludes_an_event_past_the_safety_cap(self):
-        now = datetime(2026, 9, 14, 17, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 14, 17, 0, tzinfo=UTC)
 
         candidates = live_scores._candidate_events([_event("1", "2026-09-14T09:00:00Z")], now, set())  # 8h before now
 
         assert candidates == []
 
     def test_excludes_an_event_already_confirmed_completed_by_a_prior_cycle(self):
-        now = datetime(2026, 9, 14, 20, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 14, 20, 0, tzinfo=UTC)
 
         candidates = live_scores._candidate_events([_event("1", "2026-09-14T17:00:00Z")], now, already_completed={"1"})
 
         assert candidates == []
 
     def test_skips_an_event_with_no_kickoff_time(self):
-        now = datetime(2026, 9, 14, 17, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 14, 17, 0, tzinfo=UTC)
 
         candidates = live_scores._candidate_events([{"event_id": "1"}], now, set())  # no kickoff_time key
 
@@ -156,7 +155,7 @@ class TestRefresh:
 
     def test_a_live_candidate_gets_fetched_and_cached(self):
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         client.get_scoreboard_for_date.return_value = {
             "events": [_espn_event("1", state="in", completed=False, detail="Q3", home_score="10", away_score="7")],
@@ -172,7 +171,7 @@ class TestRefresh:
 
     def test_a_candidate_missing_from_todays_espn_scoreboard_is_skipped_not_errored(self):
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         client.get_scoreboard_for_date.return_value = {"events": []}
         s3 = _make_s3()
@@ -186,11 +185,11 @@ class TestRefresh:
         # below: its cached state must still survive this tick, not get
         # dropped just because it's no longer a "candidate".
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         s3 = _make_s3()
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(UTC).isoformat(),
             "events": {"1": {"live": False, "completed": True, "detail": "Final", "home_score": 20, "away_score": 14}},
         }).encode("utf-8")
 
@@ -207,11 +206,11 @@ class TestRefresh:
         # had nowhere to get the final score/FINAL state from and rendered
         # the game as if it hadn't been played yet.
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         s3 = _make_s3()
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(UTC).isoformat(),
             "events": {"1": {"live": False, "completed": True, "detail": "Final", "home_score": 20, "away_score": 14}},
         }).encode("utf-8")
 
@@ -228,10 +227,10 @@ class TestRefresh:
         # expire the carried-forward event 5 minutes after the last real
         # poll, even though refresh() keeps running every 60s.
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         s3 = _make_s3()
-        stale_fetch = datetime.now(timezone.utc) - live_scores.STALE_AFTER - timedelta(minutes=1)
+        stale_fetch = datetime.now(UTC) - live_scores.STALE_AFTER - timedelta(minutes=1)
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
             "fetched_at": stale_fetch.isoformat(),
             "events": {"1": {"live": False, "completed": True, "detail": "Final", "home_score": 20, "away_score": 14}},
@@ -253,7 +252,7 @@ class TestRefresh:
         client = MagicMock()
         s3 = _make_s3()
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(UTC).isoformat(),
             "events": {"1": {"live": False, "completed": True, "detail": "Final", "home_score": 20, "away_score": 14}},
         }).encode("utf-8")
 
@@ -267,7 +266,7 @@ class TestLivePlayerStats:
         # Real bug (2026-09-27): Minnesota @ Washington kicked off 10pm CT,
         # dated 9/26; after midnight Eastern only 9/27's scoreboard was
         # fetched, so the game dropped out of the live cache while live.
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         late = {**_event("late", (now - timedelta(hours=2)).isoformat()), "event_date": "2026-09-26"}
         early = {**_event("early", (now + timedelta(minutes=5)).isoformat()), "event_date": "2026-09-27"}
         storage = MagicMock()
@@ -290,7 +289,7 @@ class TestLivePlayerStats:
 
     def test_a_live_candidates_boxscore_is_fetched_and_cached(self):
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         client.get_scoreboard_for_date.return_value = {
             "events": [_espn_event("1", state="in", completed=False, detail="Q3", home_score="10", away_score="7")],
@@ -311,7 +310,7 @@ class TestLivePlayerStats:
         # rushing stat of player -7627, and the app failed to read the whole
         # response -- every NCAAFB game lost its live score.
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         client.get_scoreboard_for_date.return_value = {
             "events": [_espn_event("1", state="in", completed=False, detail="Q2", home_score="14", away_score="21")],
@@ -336,7 +335,7 @@ class TestLivePlayerStats:
 
     def test_a_not_yet_live_candidate_never_fetches_a_boxscore(self):
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         client.get_scoreboard_for_date.return_value = {
             "events": [_espn_event("1", state="pre", completed=False, detail="7:00 PM", home_score="0", away_score="0")],
@@ -349,7 +348,7 @@ class TestLivePlayerStats:
 
     def test_a_boxscore_fetch_failure_omits_player_stats_but_does_not_fail_the_whole_refresh(self):
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         client.get_scoreboard_for_date.return_value = {
             "events": [_espn_event("1", state="in", completed=False, detail="Q3", home_score="10", away_score="7")],
@@ -376,14 +375,14 @@ class TestLivePlayerStats:
         # even though the event's own completed/live/score fields are
         # carried forward correctly.
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         client.get_scoreboard_for_date.return_value = {
             "events": [_espn_event("1", state="post", completed=True, detail="Final", home_score="24", away_score="20")],
         }
         s3 = _make_s3()
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(UTC).isoformat(),
             "events": {"1": {
                 "live": True, "completed": False, "detail": "Q4 00:12", "home_score": 24, "away_score": 20,
                 "player_stats": {"100": {"passing_yards": 310}},
@@ -402,7 +401,7 @@ class TestLivePlayerStats:
         # first time it entered the poll window) -- nothing to carry
         # forward, so this just stays absent/empty rather than erroring.
         storage = MagicMock()
-        storage.get_all_events.return_value = [_event("1", datetime.now(timezone.utc).isoformat())]
+        storage.get_all_events.return_value = [_event("1", datetime.now(UTC).isoformat())]
         client = MagicMock()
         client.get_scoreboard_for_date.return_value = {
             "events": [_espn_event("1", state="post", completed=True, detail="Final", home_score="24", away_score="20")],
@@ -424,7 +423,7 @@ class TestGetLiveScores:
     def test_returns_cached_events_when_fresh(self):
         s3 = _make_s3()
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(UTC).isoformat(),
             "events": {"1": {"live": True, "completed": False, "detail": "Q3", "home_score": 10, "away_score": 7}},
         }).encode("utf-8")
 
@@ -434,7 +433,7 @@ class TestGetLiveScores:
 
     def test_returns_empty_when_the_cache_is_stale(self):
         s3 = _make_s3()
-        stale_fetch = datetime.now(timezone.utc) - live_scores.STALE_AFTER - timedelta(minutes=1)
+        stale_fetch = datetime.now(UTC) - live_scores.STALE_AFTER - timedelta(minutes=1)
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
             "fetched_at": stale_fetch.isoformat(),
             "events": {"1": {"live": True, "completed": False, "detail": "Q3", "home_score": 10, "away_score": 7}},

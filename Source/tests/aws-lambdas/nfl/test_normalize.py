@@ -8,9 +8,10 @@ and that the handler is resilient to individual record failures.
 The nfl_normalize module is registered in sys.modules by conftest.py.
 """
 import json
+from unittest.mock import MagicMock, patch
 
 import nfl_normalize
-from unittest.mock import MagicMock, patch
+
 from library.normalize import espn_handler
 
 # nfl_normalize's own _storage singleton is reset before/after every test

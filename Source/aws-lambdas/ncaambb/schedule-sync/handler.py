@@ -108,7 +108,7 @@ eventually-consistent piece of this pipeline already has.
 import json
 import logging
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import boto3
 from botocore.exceptions import ClientError
@@ -117,9 +117,9 @@ from library.aws.account import get_account_id
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.aws.dynamodb_table import DynamoDBTable
 from library.http.ncaambb import NCAAMBBClient
-from library.storage.roster_coaches import SavedRosterCoaches
 from library.http.ncaambb_core import NCAAMBBCoreClient, resolve_conference_membership
 from library.schema.keys import entity_key
+from library.storage.roster_coaches import SavedRosterCoaches
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", force=True)  # AWS Lambda pre-attaches a root handler, so basicConfig() is otherwise a silent no-op
 logger = logging.getLogger("ncaambb-schedule-sync")
@@ -234,7 +234,7 @@ def lambda_handler(event: dict, context) -> dict:
         last_synced = _object_last_synced(scoreboard_key)
         already_written = last_synced is not None
         in_refresh_window = offset < SCHEDULE_SYNC_REFRESH_WINDOW_DAYS
-        stale = already_written and datetime.now(timezone.utc) - last_synced > timedelta(days=SCHEDULE_SYNC_REVALIDATION_DAYS)
+        stale = already_written and datetime.now(UTC) - last_synced > timedelta(days=SCHEDULE_SYNC_REVALIDATION_DAYS)
         if already_written and not in_refresh_window and not stale:
             skipped += 1
             continue

@@ -4,9 +4,10 @@ compute_and_cache_event background worker that populates
 library.storage.prediction_cache on a cache miss.
 """
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import live_features
+
 from library.schema.keys import event_key as build_event_key
 from library.serving import event_prediction_common as common
 from library.serving import model_loader
@@ -166,7 +167,7 @@ def predict_field_event(storage, s3, predictions_table, event_id: str) -> dict:
         "race_name": event.get("race_name"), "status": event.get("status"),
         "circuit_id": event.get("circuit_id"), "season": event.get("season"), "week": event.get("week"),
         "field": field, "constructors": constructors,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -200,7 +201,7 @@ def predict_sprint_event(storage, s3, predictions_table, event_id: str) -> dict:
         "race_name": event.get("race_name"), "status": event.get("status"),
         "circuit_id": event.get("circuit_id"), "season": event.get("season"), "week": event.get("week"),
         "field": field,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -229,7 +230,7 @@ def snapshot_event(storage, s3, predictions_table, event_id: str) -> int:
     event = storage.get_event(event_key_value)
     if event is None or event.get("participants") and any((p.get("result") or {}).get("finish_position") is not None for p in event["participants"]):
         return 0
-    started = datetime.now(timezone.utc).isoformat()
+    started = datetime.now(UTC).isoformat()
     compute_and_cache_event(storage, s3, predictions_table, event_id)
     return snapshots.snapshot_event_predictions(
         predictions_table, event_key_value, snapshots.FINAL_PREGAME, started, overwrite=False,

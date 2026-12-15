@@ -10,9 +10,9 @@ coach_injury.py, and test_nfl_player_features.py for this file's siblings,
 one per concern. Shared fixture lives in _nfl_test_helpers.py (not
 test_-prefixed, so pytest never collects it as a test module itself).
 """
-from library.features.nfl import build_event_features
-
 from _nfl_test_helpers import event as _event
+
+from library.features.nfl import build_event_features
 
 
 class TestBuildEventFeatures:

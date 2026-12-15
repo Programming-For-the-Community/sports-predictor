@@ -14,11 +14,12 @@ It does not yet fold in real playoff results once the playoffs start.
 import logging
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import event_prediction
 import live_features
 import season_simulation
+
 from library.features import nhl_dataset, nhl_teams
 from library.serving import bracket_projection, season_projection_common
 from library.serving.bracket_simulation import BracketSimulation, MatchupRules, RealPostseason, measured_home_edge
@@ -302,7 +303,7 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
         "standings": standings,
         "leaderboards": leaderboards,
         "bracket": bracket,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 

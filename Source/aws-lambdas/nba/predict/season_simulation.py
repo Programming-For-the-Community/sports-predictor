@@ -571,7 +571,7 @@ def _simulate_cup_knockout(
         seed_rank = {team_id: rank for rank, team_id in enumerate(field)}
 
         def play(a: str, b: str) -> str:
-            return _play(a, b, seed_rank, ratings, home_advantage, rng)
+            return _play(a, b, seed_rank, ratings, home_advantage, rng)  # noqa: B023
 
         one, two, three, four = field
         semi1 = play(one, four)

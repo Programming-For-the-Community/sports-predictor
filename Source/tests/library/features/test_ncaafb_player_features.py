@@ -4,9 +4,9 @@ calling convention as library.features.nfl.build_player_features, plus
 the dynamic team_coordinates argument (see build_event_features' own
 test file for why).
 """
-from library.features.ncaafb import build_player_features
-
 from _ncaafb_test_helpers import event as _event
+
+from library.features.ncaafb import build_player_features
 
 _COORDS = {"333": (33.2083, -87.5504), "61": (33.9498, -83.3733)}
 

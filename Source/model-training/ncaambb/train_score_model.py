@@ -29,7 +29,8 @@ from library.ml.sklearn_acceleration import patch_sklearn_if_available
 # Must run before any sklearn import below.
 patch_sklearn_if_available()
 
-from library.ml import backtest, train_score_model_common as common, training_common
+from library.ml import backtest, training_common
+from library.ml import train_score_model_common as common
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("ncaambb-train-model")

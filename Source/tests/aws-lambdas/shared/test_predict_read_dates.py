@@ -4,7 +4,6 @@ import json
 from unittest.mock import patch
 
 import pytest
-
 import shared_predict_read
 
 

@@ -9,13 +9,13 @@ season_projection.py shape (weekly EventBridge -> compute -> S3 cache).
 """
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
-
-import pandas as pd
+from datetime import UTC, datetime, timezone
 
 import event_prediction
 import live_features
+import pandas as pd
 import season_simulation
+
 from library.features.pga_fedex_cup_points import points_for_field, tier_for_event
 from library.features.pga_field_projection import project_remaining_field
 from library.features.pga_form import SkillTracker, tracker_before
@@ -221,7 +221,7 @@ def _final_standings_only(storage, inputs: dict) -> dict:
     standings.sort(key=lambda row: -row["projected_points"])
     return {
         "sport": SPORT, "season": current_season, "standings": standings, "simulations": 0,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -272,7 +272,7 @@ def build_season_projection(storage, s3) -> dict | None:
     ]
     return {
         "sport": SPORT, "season": inputs["current_season"], "standings": standings,
-        "simulations": simulation["simulations"], "generated_at": datetime.now(timezone.utc).isoformat(),
+        "simulations": simulation["simulations"], "generated_at": datetime.now(UTC).isoformat(),
     }
 
 

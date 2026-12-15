@@ -6,7 +6,7 @@ conversion itself (library.parsing.us_eastern_date) is tested in
 tests/library/test_parsing.py.
 """
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from unittest.mock import MagicMock, patch
 
 from library.http.espn import (
@@ -71,14 +71,14 @@ class TestEspnBaseClient:
 class TestEspnScoreboardDate:
     def test_daytime_utc_matches_utc_date(self):
         # Midday UTC is well inside the same Eastern calendar date.
-        assert espn_scoreboard_date(datetime(2026, 9, 3, 18, 0, tzinfo=timezone.utc)) == "20260903"
+        assert espn_scoreboard_date(datetime(2026, 9, 3, 18, 0, tzinfo=UTC)) == "20260903"
 
     def test_early_utc_morning_is_still_the_previous_eastern_date(self):
         # 01:00 UTC is 9pm Eastern the day before -- a live game that
         # kicked off in Eastern-evening prime time is still being played
         # under ESPN's *previous* UTC-date scoreboard bucket.
-        assert espn_scoreboard_date(datetime(2026, 9, 4, 1, 0, tzinfo=timezone.utc)) == "20260903"
+        assert espn_scoreboard_date(datetime(2026, 9, 4, 1, 0, tzinfo=UTC)) == "20260903"
 
     def test_late_utc_evening_matches_utc_date(self):
         # 23:00 UTC is 7pm Eastern the same day.
-        assert espn_scoreboard_date(datetime(2026, 9, 3, 23, 0, tzinfo=timezone.utc)) == "20260903"
+        assert espn_scoreboard_date(datetime(2026, 9, 3, 23, 0, tzinfo=UTC)) == "20260903"

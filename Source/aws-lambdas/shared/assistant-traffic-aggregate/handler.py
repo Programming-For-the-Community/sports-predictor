@@ -12,7 +12,7 @@ that many days instead, one query per day per source.
 import json
 import logging
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import boto3
 
@@ -46,7 +46,7 @@ def _sources():
 
 
 def lambda_handler(event, context):
-    end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     backfill_days = int((event or {}).get("backfill_days") or 0)
     if not backfill_days:
         lookback = ProducerSettings.from_env().traffic_lookback_hours

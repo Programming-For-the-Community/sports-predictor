@@ -5,11 +5,11 @@ NFLClient with its HTTP session faked -- no network access. Covers both
 the endpoints/params the client requests and how normalize.py maps each
 response into this project's schema.
 """
-import pytest
-
-from _espn_payloads import fake_session, football_summary, scoreboard_event, scoreboard_payload, teams_payload
-from library.http.nfl import NFLClient
 import normalize
+import pytest
+from _espn_payloads import fake_session, football_summary, scoreboard_event, scoreboard_payload, teams_payload
+
+from library.http.nfl import NFLClient
 
 TEST_SEASON = 2024
 TEST_SEASON_TYPE = 2   # regular season

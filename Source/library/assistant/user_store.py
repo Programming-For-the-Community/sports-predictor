@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
 
@@ -59,7 +59,7 @@ def get_favorites(table, sub: str) -> dict[str, list[str]]:
 def _put_favorites(table, sub: str, teams: dict[str, list[str]]) -> None:
     table.put_item(Item={
         "pk": sub, "sk": "favorites", "teams": teams,
-        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
     })
 
 

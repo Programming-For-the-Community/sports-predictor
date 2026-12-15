@@ -5,11 +5,11 @@ PGAClient with its HTTP session faked -- no network access. Covers both
 the endpoints/params the client requests and how normalize.py maps a
 leaderboard into this project's schema.
 """
-import pytest
-
-from _espn_payloads import fake_session, golf_competitor, golf_leaderboard_event
-from library.http.pga import PGAClient
 import normalize
+import pytest
+from _espn_payloads import fake_session, golf_competitor, golf_leaderboard_event
+
+from library.http.pga import PGAClient
 
 TEST_DATE = "20210214"
 EVENT_ID = "401219478"

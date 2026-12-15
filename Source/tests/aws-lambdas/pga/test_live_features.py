@@ -6,9 +6,8 @@ time Parquet snapshot).
 """
 from unittest.mock import MagicMock
 
-import pytest
-
 import live_features
+import pytest
 
 
 def _result(finish_position=None, score_to_par=None, earnings=0.0, status="finished", rounds=None):

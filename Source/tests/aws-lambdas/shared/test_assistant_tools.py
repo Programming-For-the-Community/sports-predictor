@@ -5,6 +5,7 @@ themselves are covered by tests/library/assistant/.
 import io
 import json
 import sys
+from datetime import UTC
 from unittest.mock import patch
 
 public_handler = sys.modules["shared_assistant_public_tools"]
@@ -93,7 +94,7 @@ class FakeRaw:
 
 def test_live_scores_come_from_a_fresh_cache_only(monkeypatch):
     from datetime import datetime, timedelta, timezone
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     fresh = {"fetched_at": now.isoformat(), "events": {"1": {"live": True}}}
     stale = {"fetched_at": (now - timedelta(minutes=30)).isoformat(), "events": {"1": {"live": True}}}
 

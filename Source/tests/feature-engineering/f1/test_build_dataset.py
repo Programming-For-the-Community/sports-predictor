@@ -9,9 +9,8 @@ here so these tests only cover build_dataset.py's own wiring.
 import io
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
-
 import build_dataset
+import pandas as pd
 
 
 def _participant(entity_id, constructor_entity_id="red_bull", finish_position=None, grid_position=None, points=0.0, status="finished", qualifying=None):

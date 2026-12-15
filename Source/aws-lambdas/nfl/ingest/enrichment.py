@@ -3,8 +3,8 @@ ingest/handler.py writes them to S3.
 """
 import json
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import Callable
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
 
@@ -48,11 +48,11 @@ def _cached_or_fetch[T](s3, bucket: str, key: str, ttl_days: float, fetch: Calla
     cached = _get_json(s3, bucket, key)
     if cached is not None:
         fetched_at = datetime.fromisoformat(cached["fetched_at"])
-        if datetime.now(timezone.utc) - fetched_at < timedelta(days=ttl_days):
+        if datetime.now(UTC) - fetched_at < timedelta(days=ttl_days):
             return cached["data"]
 
     data = fetch()
-    _put_json(s3, bucket, key, {"fetched_at": datetime.now(timezone.utc).isoformat(), "data": data})
+    _put_json(s3, bucket, key, {"fetched_at": datetime.now(UTC).isoformat(), "data": data})
     return data
 
 

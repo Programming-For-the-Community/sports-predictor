@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from library.assistant.settings import ProducerSettings
 
@@ -220,7 +220,7 @@ def run(ce, budgets, s3, account_id: str, budget_name: str, today: date, setting
     """Pulls, writes the daily docs, re-rolls each touched month and the meta doc."""
     meta = s3.get_json_or_none(meta_key()) or {}
     backfill = backfill or not meta
-    retrieved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    retrieved_at = datetime.now(UTC).isoformat(timespec="seconds")
 
     days = _pull(ce, today, backfill, settings, retrieved_at)
     for day, doc in days.items():

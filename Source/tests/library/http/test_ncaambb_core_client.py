@@ -76,7 +76,7 @@ class TestGetApPoll:
 
         try:
             client.get_ap_poll(2026, 2, 1)
-            assert False, "expected HTTPError to propagate"
+            raise AssertionError("expected HTTPError to propagate")
         except requests.HTTPError:
             pass
 

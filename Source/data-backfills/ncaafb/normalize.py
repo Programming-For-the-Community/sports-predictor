@@ -2,12 +2,10 @@
 NCAAFB-specific normalization: thin wrappers over library.normalize.ncaafb
 that bind the sport string.
 """
-from library.normalize.ncaafb import (
-    team_to_entity as _team_to_entity,
-    game_to_event_item as _game_to_event_item,
-    game_player_stats_to_player_game_stats as _game_player_stats_to_player_game_stats,
-    game_team_stats_to_team_game_stats as _game_team_stats_to_team_game_stats,
-)
+from library.normalize.ncaafb import game_player_stats_to_player_game_stats as _game_player_stats_to_player_game_stats
+from library.normalize.ncaafb import game_team_stats_to_team_game_stats as _game_team_stats_to_team_game_stats
+from library.normalize.ncaafb import game_to_event_item as _game_to_event_item
+from library.normalize.ncaafb import team_to_entity as _team_to_entity
 
 SPORT = "ncaafb"
 

@@ -35,13 +35,13 @@ the same season-teams cache get_cached_teams already fetches.
 import json
 import logging
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import boto3
-from botocore.exceptions import ClientError
-
 import enrichment
 import supplements
+from botocore.exceptions import ClientError
+
 from library.aws.account import get_account_id
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.cfbd import CFBDClient
@@ -77,7 +77,7 @@ def _resolve_current_week(client: CFBDClient, season: int, today: date | None = 
     /calendar. Returns (season_type, week), or None if no week in the
     season's calendar has started yet."""
     today = today or date.today()
-    now = datetime.combine(today, datetime.min.time(), tzinfo=timezone.utc)
+    now = datetime.combine(today, datetime.min.time(), tzinfo=UTC)
 
     started = [
         week for week in client.get_calendar(season)
@@ -130,7 +130,7 @@ def _fetch_odds(games: list[dict], now: datetime | None = None) -> tuple[int, in
     """Betting lines from ESPN, whose game ids are CFBD's: a finished game's
     closing line once, and a not-yet-started game's current line every run
     while it still moves. (saved, failed)."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     client = NcaafbEspnClient()
     finished = [str(g["id"]) for g in games if g.get("completed")]
     upcoming = [
@@ -192,7 +192,7 @@ def _roster_needs_refresh(season: int, season_kickoff: datetime | None) -> bool:
         return True  # cache miss or malformed marker -- treat as never fetched
     if season_kickoff is not None and fetched_at < season_kickoff:
         return True
-    return datetime.now(timezone.utc) - fetched_at >= timedelta(days=ROSTER_CACHE_TTL_DAYS)
+    return datetime.now(UTC) - fetched_at >= timedelta(days=ROSTER_CACHE_TTL_DAYS)
 
 
 def _fetch_roster_if_stale(client: CFBDClient, season: int, teams: list[dict]) -> bool:
@@ -217,7 +217,7 @@ def _fetch_roster_if_stale(client: CFBDClient, season: int, teams: list[dict]) -
         return False
     roster = client.get_roster(season)
     _annotate_roster(roster, teams)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     _put_json(f"ncaafb/roster/{season}.json", {"fetched_at": now, "data": roster})
     _put_json(_roster_marker_key(season), {"fetched_at": now})
     logger.info("Fetched %d roster rows for season %s -> ncaafb/roster/%s.json", len(roster), season, season)

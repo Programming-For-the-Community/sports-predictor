@@ -1,8 +1,9 @@
 from datetime import date
 from unittest.mock import patch
 
-from library.performance import runner
 from test_head_to_head import _event, _row, _rows
+
+from library.performance import runner
 
 
 class _Storage:

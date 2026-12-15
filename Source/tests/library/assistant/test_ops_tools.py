@@ -1,5 +1,5 @@
 """Assistant usage counting and the admin agent's pipeline-health and usage tools."""
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -150,8 +150,8 @@ def test_pipeline_health_reports_freshness_overdue_games_and_lambda_runs():
         _event("1", "completed", "2026-11-06"), _event("2", "completed", "2026-11-07"),
         _event("3", "scheduled", "2026-11-05"), _event("4", "scheduled", "2026-11-07"), _event("5", "scheduled", "2026-11-09"),
     ])
-    now = datetime(2026, 11, 8, 15, 30, tzinfo=timezone.utc)
-    cloudwatch = FakeCloudWatch({"sports-predictor-ncaambb-ingest": (2, 1, datetime(2026, 11, 8, 10, tzinfo=timezone.utc))})
+    now = datetime(2026, 11, 8, 15, 30, tzinfo=UTC)
+    cloudwatch = FakeCloudWatch({"sports-predictor-ncaambb-ingest": (2, 1, datetime(2026, 11, 8, 10, tzinfo=UTC))})
 
     result = pipeline_health.pipeline_health(events, cloudwatch, "sports-predictor", ["ncaambb"], date(2026, 11, 8), now)
 

@@ -12,9 +12,8 @@ predict/) is registered by conftest.py.
 from datetime import date
 from unittest.mock import MagicMock
 
-import pytest
-
 import live_features
+import pytest
 
 
 def _event(event_key, event_date, home_id, away_id, season=2026, home_score=None, away_score=None):

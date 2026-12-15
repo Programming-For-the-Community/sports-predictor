@@ -11,7 +11,7 @@ sport's predict Lambda to write the event's immutable pre-kickoff snapshot.
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import boto3
 
@@ -54,7 +54,7 @@ def _invoke_async(function_name: str, payload: dict) -> None:
 
 
 def lambda_handler(event, context):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     events_table = _get_events_table()
     summary = prediction_scheduler.run_tick(
         now,

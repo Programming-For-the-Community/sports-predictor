@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
 
@@ -49,8 +49,8 @@ ACCESS_ROWS = [{"hour": "2026-11-06 13:00:00.000", "rule": "429", "method": "GET
 
 def test_run_writes_each_hour_and_rolls_up_the_day(fake_s3):
     s3 = fake_s3()
-    start = datetime(2026, 11, 6, 13, tzinfo=timezone.utc)
-    end = datetime(2026, 11, 6, 15, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 6, 13, tzinfo=UTC)
+    end = datetime(2026, 11, 6, 15, tzinfo=UTC)
     waf, access = FakeLogs(WAF_ROWS), FakeLogs(ACCESS_ROWS)
 
     summary = traffic.run([("waf_cloudfront", waf, "g1", traffic.WAF_QUERY), ("api_gateway", access, "g2", traffic.ACCESS_QUERY)], s3, start, end)
@@ -70,15 +70,15 @@ def test_run_writes_each_hour_and_rolls_up_the_day(fake_s3):
 
 def test_a_rerun_clears_counts_for_an_hour_that_is_now_empty(fake_s3):
     s3 = fake_s3({"assistant/admin/traffic/hour/2026-11-06T13.json": {"hour": "2026-11-06T13", "rows": [{"n": 99}]}})
-    start = datetime(2026, 11, 6, 13, tzinfo=timezone.utc)
-    traffic.run([("waf_api", FakeLogs([]), "g", traffic.WAF_QUERY)], s3, start, datetime(2026, 11, 6, 14, tzinfo=timezone.utc))
+    start = datetime(2026, 11, 6, 13, tzinfo=UTC)
+    traffic.run([("waf_api", FakeLogs([]), "g", traffic.WAF_QUERY)], s3, start, datetime(2026, 11, 6, 14, tzinfo=UTC))
 
     assert s3.objects["assistant/admin/traffic/hour/2026-11-06T13.json"]["rows"] == []
 
 
 def test_a_failed_query_raises():
     logs = FakeLogs([], status="Failed")
-    start = datetime(2026, 11, 6, tzinfo=timezone.utc)
-    end = datetime(2026, 11, 6, 1, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 6, tzinfo=UTC)
+    end = datetime(2026, 11, 6, 1, tzinfo=UTC)
     with pytest.raises(RuntimeError):
         traffic.run_query(logs, "g", "q", start, end)

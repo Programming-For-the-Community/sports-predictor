@@ -7,12 +7,10 @@ Player entities during backfill come from box scores only, via
 boxscore_to_player_game_stats; there is no roster-based entity seeding.
 """
 from library.normalize import espn
-from library.normalize.espn import (
-    team_to_entity as _team_to_entity,
-    scoreboard_event_to_event_item as _scoreboard_event_to_event_item,
-    boxscore_to_player_game_stats as _boxscore_to_player_game_stats,
-    boxscore_to_team_game_stats as _boxscore_to_team_game_stats,
-)
+from library.normalize.espn import boxscore_to_player_game_stats as _boxscore_to_player_game_stats
+from library.normalize.espn import boxscore_to_team_game_stats as _boxscore_to_team_game_stats
+from library.normalize.espn import scoreboard_event_to_event_item as _scoreboard_event_to_event_item
+from library.normalize.espn import team_to_entity as _team_to_entity
 
 SPORT = "ncaambb"
 

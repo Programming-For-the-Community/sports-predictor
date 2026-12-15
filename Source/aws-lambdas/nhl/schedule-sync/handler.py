@@ -32,8 +32,8 @@ from botocore.exceptions import ClientError
 from library.aws.account import get_account_id
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.nhl import NHLClient
-from library.storage.roster_coaches import SavedRosterCoaches
 from library.normalize.nhl import is_ingestable_event
+from library.storage.roster_coaches import SavedRosterCoaches
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", force=True)  # AWS Lambda pre-attaches a root handler, so basicConfig() is otherwise a silent no-op
 logger = logging.getLogger("nhl-schedule-sync")

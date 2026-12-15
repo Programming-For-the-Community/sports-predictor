@@ -25,10 +25,10 @@ from library.ml.sklearn_acceleration import patch_sklearn_if_available
 # Must run before any sklearn import below.
 patch_sklearn_if_available()
 
+import nhl_training
+
 from library.ml import backtest, training_common
 from library.ml import train_classifier_model_common as classifier_common
-
-import nhl_training
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("nhl-train-model")

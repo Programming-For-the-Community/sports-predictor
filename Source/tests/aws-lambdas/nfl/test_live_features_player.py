@@ -6,9 +6,8 @@ player-prop route (GET /nfl/predictions/events/{event_id}/players/
 """
 from unittest.mock import MagicMock
 
-import pytest
-
 import live_features
+import pytest
 
 
 def _event(

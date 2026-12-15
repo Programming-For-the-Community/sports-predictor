@@ -11,8 +11,8 @@ test in this directory.
 """
 from unittest.mock import patch
 
-import ncaafb_predict
 import event_prediction
+import ncaafb_predict
 
 
 class TestWarmup:

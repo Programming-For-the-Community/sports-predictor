@@ -8,9 +8,9 @@ assistant usage reads the agents' daily rows in the assistant table.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Callable
+from datetime import UTC, datetime, timezone
 
 from library.assistant import cost_tools, metric_tools, pipeline_health, traffic_tools, training_runs, usage
 from library.assistant.date_ranges import eastern_today, requested_range
@@ -36,7 +36,7 @@ class AdminContext:
 
 def _pipeline(ctx: AdminContext, args: dict) -> dict:
     sports = [args["sport"]] if args.get("sport") else ctx.sports()
-    return pipeline_health.pipeline_health(ctx.events_table, ctx.cloudwatch, ctx.project, sports, ctx.today(), datetime.now(timezone.utc))
+    return pipeline_health.pipeline_health(ctx.events_table, ctx.cloudwatch, ctx.project, sports, ctx.today(), datetime.now(UTC))
 
 
 def _training(ctx: AdminContext, args: dict) -> dict:

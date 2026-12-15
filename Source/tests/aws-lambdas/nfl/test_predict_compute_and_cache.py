@@ -10,10 +10,10 @@ mapping wrapper around them.
 """
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 import event_prediction
 import live_features
+import pytest
+
 from library.serving import model_loader
 
 

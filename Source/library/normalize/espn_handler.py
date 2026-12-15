@@ -9,8 +9,6 @@ import logging
 from collections.abc import Callable
 
 from library.normalize import dispatch as dispatch_common
-from library.normalize.odds import apply_core_odds
-from library.normalize.unlisted_events import cancel_unlisted
 from library.normalize.espn import (
     boxscore_to_player_game_stats,
     boxscore_to_team_game_stats,
@@ -18,6 +16,8 @@ from library.normalize.espn import (
     scoreboard_event_to_event_item,
     team_to_entity,
 )
+from library.normalize.odds import apply_core_odds
+from library.normalize.unlisted_events import cancel_unlisted
 
 CompoundKeySplits = dict[str, tuple[str, str]]
 

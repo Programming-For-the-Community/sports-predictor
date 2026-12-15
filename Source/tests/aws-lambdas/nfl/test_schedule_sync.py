@@ -10,9 +10,8 @@ at module level by the handler).
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
-
 import nfl_schedule_sync
+from botocore.exceptions import ClientError
 
 
 def _make_client(scoreboard: dict | None = None):

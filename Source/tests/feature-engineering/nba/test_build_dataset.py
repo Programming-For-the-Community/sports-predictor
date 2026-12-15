@@ -12,10 +12,9 @@ import io
 import json
 from unittest.mock import MagicMock, call, patch
 
+import build_dataset
 import pandas as pd
 import pytest
-
-import build_dataset
 
 
 def _event(event_key, event_date, home_id, away_id, home_score=110, away_score=105):

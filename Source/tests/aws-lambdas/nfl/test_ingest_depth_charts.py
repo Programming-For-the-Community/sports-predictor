@@ -10,11 +10,10 @@ also sets RAW_BUCKET_NAME before the module is imported (it's read at
 module level by the handler).
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
 
 import nfl_ingest
-
 from _ingest_test_helpers import completed_event, make_client, make_core_client, make_s3, scoreboard, teams_response
 
 
@@ -63,7 +62,7 @@ class TestFetchDepthCharts:
         client = make_client(scoreboard([]))
         client.get_teams.return_value = teams_response("12")
         mock_s3 = make_s3()
-        fresh = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        fresh = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         mock_s3.put_object(
             Key="nfl/cache/depth-charts/12.json",
             Body=json.dumps({"fetched_at": fresh, "data": {"qb": "cached"}}),

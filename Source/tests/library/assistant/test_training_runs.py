@@ -1,5 +1,5 @@
 """Training runs: each orchestrator run's wall time and each model's task time."""
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 
 from library.assistant import admin_tools, training_runs
 from library.assistant.settings import ToolSettings
@@ -12,7 +12,7 @@ def _task(container, start_ms, stop_ms, target=None, exit_code=0):
 
 
 def _at(day, hour):
-    return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
+    return datetime(2026, 11, day, hour, tzinfo=UTC)
 
 
 class FakeStepFunctions:
@@ -41,7 +41,7 @@ RUNS = FakeStepFunctions([
         _task("nba-train-player-prop-model", 0, HOUR_MS, "assists", exit_code=1),
     ]),
     ("run-2", _at(1, 12), _at(1, 13), "SUCCEEDED", [_task("nba-train-player-prop-model", 0, HOUR_MS, "points")]),
-    ("run-1", datetime(2026, 9, 1, tzinfo=timezone.utc), datetime(2026, 9, 1, 1, tzinfo=timezone.utc), "FAILED", []),
+    ("run-1", datetime(2026, 9, 1, tzinfo=UTC), datetime(2026, 9, 1, 1, tzinfo=UTC), "FAILED", []),
 ])
 
 

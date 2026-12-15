@@ -13,16 +13,16 @@ request.
 import logging
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import event_prediction
 import live_features
 import season_simulation
+
 from library.features.elo import sport_elo_ratings
 from library.features.nba_teams import TEAM_DIVISIONS, is_real_franchise_matchup
-from library.serving import bracket_projection
+from library.serving import bracket_projection, season_projection_common
 from library.serving.bracket_simulation import BracketSimulation, RealPostseason, elo_rules, measured_home_edge
-from library.serving import season_projection_common
 from library.serving.common import enrich_bracket_team_names, enrich_team_standings
 from library.serving.nba_reads import _actual_result, _home_and_away
 from library.storage.feature_storage import FeatureStorage
@@ -634,7 +634,7 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
         "cup_bracket": cup_bracket,
         "leaderboards": leaderboards,
         "bracket": bracket,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 

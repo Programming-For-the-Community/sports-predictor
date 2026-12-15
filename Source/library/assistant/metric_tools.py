@@ -5,7 +5,7 @@ health. One datapoint per metric covers the whole requested range.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from library.assistant.date_ranges import requested_range, today
 from library.assistant.settings import ToolSettings
@@ -24,8 +24,8 @@ def _window(args: dict) -> tuple[date, date, datetime, datetime, int]:
     start, end = requested_range(args, 7)
     oldest = today() - timedelta(days=MAX_METRIC_DAYS)
     start = max(start, oldest)
-    begin = datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc)
-    finish = min(datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc), datetime.now(timezone.utc))
+    begin = datetime.combine(start, datetime.min.time(), tzinfo=UTC)
+    finish = min(datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=UTC), datetime.now(UTC))
     if begin >= finish:
         raise ValueError(f"No metric history for that range: CloudWatch keeps the last {MAX_METRIC_DAYS} days, from {oldest.isoformat()}.")
     period = max(60, int((finish - begin).total_seconds()) // 60 * 60)

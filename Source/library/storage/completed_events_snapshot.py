@@ -13,7 +13,7 @@ import gzip
 import json
 import logging
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
 
@@ -63,7 +63,7 @@ def _write(s3, sport: str, fingerprint: str, events: list[dict]) -> None:
 def completed_events(storage, s3, sport: str, now: datetime | None = None) -> list[dict]:
     """storage.get_all_events(sport), served from the snapshot when it is
     still current."""
-    today = date.fromisoformat(us_eastern_date(now or datetime.now(timezone.utc)))
+    today = date.fromisoformat(us_eastern_date(now or datetime.now(UTC)))
     since_date = (today - timedelta(days=PROBE_DAYS)).isoformat()
     probe = _recent_fingerprint(storage.get_all_events(sport, since_date=since_date), since_date)
     cached = _read(s3, sport, probe)

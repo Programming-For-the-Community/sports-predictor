@@ -11,8 +11,8 @@ capped, a hard size limit on what reaches the model.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta, timezone
-from typing import Callable
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from library.assistant import game_list, performance_overview, season_view
 from library.assistant.settings import ToolSettings
@@ -120,7 +120,7 @@ LOOKAHEAD_DAYS = 7
 
 
 def _today() -> date:
-    return date.fromisoformat(us_eastern_date(datetime.now(timezone.utc)))
+    return date.fromisoformat(us_eastern_date(datetime.now(UTC)))
 
 
 def _look_ahead(read: Reader, args: dict) -> tuple[list[dict], str | None]:

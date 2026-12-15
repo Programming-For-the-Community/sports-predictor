@@ -24,8 +24,8 @@ Bowl eligibility: 6+ wins. Doesn't implement the FCS-win or waiver
 nuances.
 """
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 from library.features.common import DEFAULT_STARTING_RATING, expected_score
 from library.features.elo import params_for

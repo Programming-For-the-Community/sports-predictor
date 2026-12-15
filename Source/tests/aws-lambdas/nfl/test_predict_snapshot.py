@@ -1,6 +1,6 @@
 """snapshot_event: one fresh compute, then a copy of exactly the rows that
 compute recorded to the event's final-pregame snapshot."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from unittest.mock import patch
 
 import event_prediction
@@ -28,7 +28,7 @@ def test_snapshots_only_rows_recorded_by_this_compute():
     table = _Table([_row("MODEL#win-probability#v8", "2020-01-01T00:00:00+00:00")])
 
     def fake_compute(storage, s3, predictions_table, event_id, sport, predict_event_fn):
-        predictions_table.rows.append(_row("MODEL#win-probability#v9", datetime.now(timezone.utc).isoformat()))
+        predictions_table.rows.append(_row("MODEL#win-probability#v9", datetime.now(UTC).isoformat()))
 
     with patch.object(event_prediction.common, "compute_and_cache_event", fake_compute):
         written = event_prediction.snapshot_event(None, None, table, "1")

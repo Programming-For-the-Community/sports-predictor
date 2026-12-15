@@ -4,12 +4,10 @@ bind the sport string and compound stat-key map so callers get the same
 simple single-argument API regardless of which shared function does the work.
 """
 from library.normalize import espn
-from library.normalize.espn import (
-    team_to_entity as _team_to_entity,
-    scoreboard_event_to_event_item as _scoreboard_event_to_event_item,
-    boxscore_to_player_game_stats as _boxscore_to_player_game_stats,
-    boxscore_to_team_game_stats as _boxscore_to_team_game_stats,
-)
+from library.normalize.espn import boxscore_to_player_game_stats as _boxscore_to_player_game_stats
+from library.normalize.espn import boxscore_to_team_game_stats as _boxscore_to_team_game_stats
+from library.normalize.espn import scoreboard_event_to_event_item as _scoreboard_event_to_event_item
+from library.normalize.espn import team_to_entity as _team_to_entity
 
 SPORT = "nfl"
 

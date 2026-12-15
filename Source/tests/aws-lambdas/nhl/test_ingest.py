@@ -10,9 +10,8 @@ also sets RAW_BUCKET_NAME before the module is imported.
 import json
 from unittest.mock import MagicMock, call, patch
 
-from botocore.exceptions import ClientError
-
 import nhl_ingest
+from botocore.exceptions import ClientError
 
 
 def _teams_response(team_ids=()):

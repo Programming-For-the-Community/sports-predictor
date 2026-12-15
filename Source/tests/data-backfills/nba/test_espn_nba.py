@@ -5,11 +5,11 @@ NBAClient with its HTTP session faked -- no network access. Covers both
 the endpoints/params the client requests and how normalize.py maps each
 response into this project's schema.
 """
-import pytest
-
-from _espn_payloads import basketball_summary, fake_session, scoreboard_event, scoreboard_payload, teams_payload
-from library.http.nba import NBAClient
 import normalize
+import pytest
+from _espn_payloads import basketball_summary, fake_session, scoreboard_event, scoreboard_payload, teams_payload
+
+from library.http.nba import NBAClient
 
 TEST_DATE = "20250115"
 EVENT_ID = "401705127"

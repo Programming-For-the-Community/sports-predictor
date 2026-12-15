@@ -21,6 +21,7 @@ import logging
 
 import event_prediction
 import season_projection
+
 from library.aws.dynamodb_table import DynamoDBTable
 from library.aws.s3_manager import S3Manager
 from library.aws.serving_resources import ServingResources

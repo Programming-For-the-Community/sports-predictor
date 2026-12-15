@@ -10,7 +10,6 @@ through their public callers.
 import random
 
 import pytest
-
 import season_simulation
 
 

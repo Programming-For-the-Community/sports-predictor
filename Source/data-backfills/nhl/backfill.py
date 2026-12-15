@@ -45,10 +45,11 @@ Usage:
 import logging
 from datetime import date, timedelta
 
+import normalize
+
 from library.data_backfills import espn_backfill_common
 from library.http.nhl import NHLClient
 from library.normalize.nhl import is_ingestable_event
-import normalize
 from library.storage.pipeline_storage import PipelineStorage
 
 logging.basicConfig(

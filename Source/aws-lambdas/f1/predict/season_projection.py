@@ -32,13 +32,13 @@ those come from real stored results, not a simulation.
 """
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
-
-import pandas as pd
+from datetime import UTC, datetime, timezone
 
 import event_prediction
 import live_features
+import pandas as pd
 import season_simulation
+
 from library.features.f1_points import add_fastest_lap_bonus, constructor_points, points_for_field
 from library.ml.model_types import ADAPTERS
 from library.serving import model_loader
@@ -211,7 +211,7 @@ def _final_standings_only(storage, inputs: dict) -> dict:
     return {
         "sport": SPORT, "season": inputs["current_season"], "driver_standings": driver_standings,
         "constructor_standings": constructor_standings, "simulations": 0,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -257,7 +257,7 @@ def build_season_projection(storage, s3) -> dict | None:
     return {
         "sport": SPORT, "season": inputs["current_season"], "driver_standings": driver_standings,
         "constructor_standings": constructor_standings, "simulations": simulation["simulations"],
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 

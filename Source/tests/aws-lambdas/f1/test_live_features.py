@@ -8,9 +8,9 @@ real (they're already covered elsewhere), not mocked -- only storage is.
 """
 from unittest.mock import MagicMock
 
+import live_features
 import pytest
 
-import live_features
 from library.schema.keys import event_key as build_event_key
 
 

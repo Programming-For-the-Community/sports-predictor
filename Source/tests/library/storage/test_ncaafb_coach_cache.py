@@ -6,7 +6,7 @@ the shared library package, not a sibling Lambda's local file). All
 AWS/CFBD calls are mocked.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
 from unittest.mock import MagicMock
 
@@ -62,7 +62,7 @@ class TestGetCachedCoaches:
 
     def test_fresh_cache_hit_does_not_call_the_client(self):
         mock_s3 = _make_s3()
-        fresh = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        fresh = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         _prime_cache(mock_s3, "ncaafb/cache/season-coaches/2025.json", [{"firstName": "cached"}], fetched_at=fresh)
         client = MagicMock()
 
@@ -73,7 +73,7 @@ class TestGetCachedCoaches:
 
     def test_stale_cache_refetches(self):
         mock_s3 = _make_s3()
-        stale = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        stale = (datetime.now(UTC) - timedelta(days=10)).isoformat()
         _prime_cache(mock_s3, "ncaafb/cache/season-coaches/2025.json", [{"firstName": "stale"}], fetched_at=stale)
         client = MagicMock()
         client.get_coaches.return_value = [_coach("Kirby", "Smart", "Georgia", 2025, 11, 1, hire_year=2016)]

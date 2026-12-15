@@ -14,9 +14,8 @@ roster rows instead.
 from datetime import date, timedelta
 from unittest.mock import MagicMock
 
-import pytest
-
 import live_features
+import pytest
 
 
 def _event(

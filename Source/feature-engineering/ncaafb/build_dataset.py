@@ -43,7 +43,6 @@ from library.aws import xray
 from library.aws.s3_manager import S3Manager
 from library.features import build_dataset_common, coach_history
 from library.features.elo import sport_elo_ratings
-from library.features.ncaafb_coach_assignment import coach_resolver
 from library.features.ncaafb import (
     build_event_features,
     build_player_features,
@@ -52,6 +51,7 @@ from library.features.ncaafb import (
     identify_lead_rusher,
     identify_starting_qb,
 )
+from library.features.ncaafb_coach_assignment import coach_resolver
 from library.storage import cfbd_supplements
 from library.storage.feature_storage import FeatureStorage
 from library.storage.ncaafb_coach_cache import load_cached_season_coaches

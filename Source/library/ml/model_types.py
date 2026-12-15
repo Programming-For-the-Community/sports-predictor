@@ -535,7 +535,7 @@ _RF_RANDOM_STATE = 42
 
 
 class _RandomForestAdapterBase(_PipelineAdapter):
-    _estimator_cls: Optional[type] = None
+    _estimator_cls: type | None = None
     _scoring = None
 
     def _build_pipeline(self, n_jobs: int = 1) -> Pipeline:
@@ -623,7 +623,7 @@ _MLP_RANDOM_STATE = 42
 
 
 class _MLPAdapterBase(_PipelineAdapter):
-    _estimator_cls: Optional[type] = None
+    _estimator_cls: type | None = None
     _scoring = None
     # Where the network's own hyperparameters sit in the pipeline.
     _param_prefix = "model__"

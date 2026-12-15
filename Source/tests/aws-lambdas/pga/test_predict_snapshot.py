@@ -4,7 +4,7 @@ PGA is graded against ONE snapshot, taken at the start of the tournament
 round's forecast. The served round breakdown shows the last forecast made
 before each round began, and falls back to the snapshot.
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from unittest.mock import patch
 
 import event_prediction
@@ -54,7 +54,7 @@ def _event(played_rounds=0, event_type="field"):
 def _compute_records(*rows):
     """A fake compute that records the rows a real one would."""
     def fake(storage, s3, predictions_table, event_id):
-        stamp = datetime.now(timezone.utc).isoformat()
+        stamp = datetime.now(UTC).isoformat()
         for model_key, value in rows:
             predictions_table.rows.append(_row(model_key, value, stamp))
     return fake

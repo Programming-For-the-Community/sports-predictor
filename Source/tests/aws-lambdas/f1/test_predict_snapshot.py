@@ -1,5 +1,5 @@
 """F1 is graded against one snapshot, taken on race day before there is a result."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from unittest.mock import patch
 
 import event_prediction
@@ -37,7 +37,7 @@ def _row(model_key, value, generated_at):
 
 def _compute(*rows):
     def fake(storage, s3, predictions_table, event_id):
-        stamp = datetime.now(timezone.utc).isoformat()
+        stamp = datetime.now(UTC).isoformat()
         predictions_table.rows.extend(_row(key, value, stamp) for key, value in rows)
     return fake
 

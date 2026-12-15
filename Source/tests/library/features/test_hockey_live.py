@@ -8,11 +8,13 @@ ids (BOS=1, NYR=13).
 import logging
 
 import pytest
+from _nhl_test_helpers import event as _event
+from _nhl_test_helpers import goalie as _goalie
+from _nhl_test_helpers import skater as _skater
+from _nhl_test_helpers import team_box as _team_box
 
 from library.features import hockey_live, nhl, nhl_dataset
 from library.features.live_orchestration import EventNotFoundError
-
-from _nhl_test_helpers import event as _event, goalie as _goalie, skater as _skater, team_box as _team_box
 
 BOS, NYR = "1", "13"
 logger = logging.getLogger("test")

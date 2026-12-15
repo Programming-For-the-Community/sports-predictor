@@ -8,7 +8,6 @@ from botocore.exceptions import ClientError
 
 from library.aws.s3_manager import S3Manager
 
-
 TEST_OWNER = "123456789012"
 
 

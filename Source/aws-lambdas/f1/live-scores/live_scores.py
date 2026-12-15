@@ -55,7 +55,7 @@ import json
 import logging
 import re
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
 
@@ -210,7 +210,7 @@ def refresh(storage, s3, bucket: str, client, sport: str, season: int) -> dict:
     and out of events_out with it -- the frontend's own real result
     (from the stored event itself) takes over from there, so this cache
     doesn't need to keep serving ESPN's copy any longer."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if not _race_near(storage, sport, now):
         logger.info("No F1 race near today -- skipping ESPN call")
         return {"polled": 0}
@@ -281,7 +281,7 @@ def get_live_scores(s3, bucket: str) -> dict:
         return {"events": {}}
 
     fetched_at = datetime.fromisoformat(cache["fetched_at"])
-    if datetime.now(timezone.utc) - fetched_at > STALE_AFTER:
+    if datetime.now(UTC) - fetched_at > STALE_AFTER:
         logger.info("F1 live-scores cache is stale (fetched_at=%s) -- serving empty", cache["fetched_at"])
         return {"events": {}}
 

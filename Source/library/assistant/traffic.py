@@ -18,7 +18,7 @@ import logging
 import re
 import time
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +152,7 @@ def run(sources: list[tuple[str, object, str, str]], s3, start: datetime, end: d
                 hours[hour].extend(rows)
 
     for hour, rows in hours.items():
-        stamp = datetime.strptime(hour, "%Y-%m-%dT%H").replace(tzinfo=timezone.utc)
+        stamp = datetime.strptime(hour, "%Y-%m-%dT%H").replace(tzinfo=UTC)
         s3.put_json(hour_key(stamp), {"hour": hour, "rows": sum_rows([rows])})
 
     days = sorted({hour[:10] for hour in hours})

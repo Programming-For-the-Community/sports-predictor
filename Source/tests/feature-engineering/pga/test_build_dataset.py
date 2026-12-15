@@ -13,10 +13,9 @@ own wiring.
 import io
 from unittest.mock import MagicMock, patch
 
+import build_dataset
 import pandas as pd
 import pytest
-
-import build_dataset
 
 
 def _event(event_key, event_date, participants, course_id=None, cut_score=None, cut_count=None, rounds_by_participant=None, event_type="field"):

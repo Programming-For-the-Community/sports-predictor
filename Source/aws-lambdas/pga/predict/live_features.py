@@ -14,15 +14,15 @@ from collections import defaultdict
 
 from library.features.pga import (
     DEFAULT_COURSE_HISTORY_WINDOW,
-    TOURNAMENT_ROUNDS,
     DEFAULT_ROLLING_WINDOW,
+    TOURNAMENT_ROUNDS,
     build_cup_event_features,
     build_cutline_event_features,
     build_golfer_event_features,
-    field_results,
     build_match_event_features,
     build_round_event_features,
     course_scoring_average,
+    field_results,
 )
 from library.features.pga_form import (
     SkillTracker,

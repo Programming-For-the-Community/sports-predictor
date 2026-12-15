@@ -53,7 +53,7 @@ the cup item's own top-level status field instead for that event_type.
 """
 import json
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
 
@@ -244,7 +244,7 @@ def refresh(storage, s3, bucket: str, client, sport: str) -> dict:
     (using real next_tee_time/match_time signals, not a guessed clock
     window) skip the ESPN call entirely outside tournament play hours
     once a day's tee/match times are known."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     previous = _get_cache(s3, bucket) or {}
     previous_events = previous.get("events", {})
@@ -348,7 +348,7 @@ def get_live_scores(s3, bucket: str) -> dict:
         return {"events": {}}
 
     fetched_at = datetime.fromisoformat(cache["fetched_at"])
-    if datetime.now(timezone.utc) - fetched_at > STALE_AFTER:
+    if datetime.now(UTC) - fetched_at > STALE_AFTER:
         logger.warning("Live-scores cache is stale (fetched_at=%s) -- serving empty", cache["fetched_at"])
         return {"events": {}}
 

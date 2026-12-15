@@ -14,13 +14,12 @@ MBB's ESPN scoreboard has no preseason concept to skip.
 The ncaambb_schedule_sync module is registered in sys.modules by
 conftest.py.
 """
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import ncaambb_schedule_sync
 import pytest
 from botocore.exceptions import ClientError
-
-import ncaambb_schedule_sync
 
 
 def _event(season_type=2):
@@ -153,7 +152,7 @@ class TestLambdaHandler:
         mock_s3 = MagicMock()
         # every date "already exists" and was synced recently enough to
         # not be stale either
-        mock_s3.head_object.return_value = {"LastModified": datetime.now(timezone.utc)}
+        mock_s3.head_object.return_value = {"LastModified": datetime.now(UTC)}
 
         with patch.object(ncaambb_schedule_sync, "NCAAMBBClient", return_value=mock_client), \
              patch.object(ncaambb_schedule_sync, "_s3", mock_s3):
@@ -172,7 +171,7 @@ class TestLambdaHandler:
         mock_client = MagicMock()
         mock_client.get_scoreboard_for_date.return_value = _scoreboard([_event(season_type=2)])
         mock_s3 = MagicMock()
-        mock_s3.head_object.return_value = {"LastModified": datetime.now(timezone.utc)}  # every date "already exists"
+        mock_s3.head_object.return_value = {"LastModified": datetime.now(UTC)}  # every date "already exists"
 
         with patch.object(ncaambb_schedule_sync, "NCAAMBBClient", return_value=mock_client), \
              patch.object(ncaambb_schedule_sync, "_s3", mock_s3):
@@ -186,7 +185,7 @@ class TestLambdaHandler:
         mock_client.get_scoreboard_for_date.return_value = _scoreboard([])
         mock_s3 = MagicMock()
         stale_cutoff = timedelta(days=ncaambb_schedule_sync.SCHEDULE_SYNC_REVALIDATION_DAYS)
-        mock_s3.head_object.return_value = {"LastModified": datetime.now(timezone.utc) - stale_cutoff - timedelta(days=1)}
+        mock_s3.head_object.return_value = {"LastModified": datetime.now(UTC) - stale_cutoff - timedelta(days=1)}
 
         with patch.object(ncaambb_schedule_sync, "NCAAMBBClient", return_value=mock_client), \
              patch.object(ncaambb_schedule_sync, "_s3", mock_s3):
@@ -204,7 +203,7 @@ class TestLambdaHandler:
         mock_client.get_scoreboard_for_date.return_value = _scoreboard([])
         mock_s3 = MagicMock()
         fresh_cutoff = timedelta(days=ncaambb_schedule_sync.SCHEDULE_SYNC_REVALIDATION_DAYS)
-        mock_s3.head_object.return_value = {"LastModified": datetime.now(timezone.utc) - fresh_cutoff + timedelta(days=1)}
+        mock_s3.head_object.return_value = {"LastModified": datetime.now(UTC) - fresh_cutoff + timedelta(days=1)}
 
         with patch.object(ncaambb_schedule_sync, "NCAAMBBClient", return_value=mock_client), \
              patch.object(ncaambb_schedule_sync, "_s3", mock_s3):

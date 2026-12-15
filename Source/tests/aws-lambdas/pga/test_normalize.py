@@ -11,7 +11,6 @@ the dispatch/wiring only.
 The pga_normalize module is registered in sys.modules by conftest.py.
 """
 import json
-
 from unittest.mock import MagicMock, patch
 
 import pga_normalize

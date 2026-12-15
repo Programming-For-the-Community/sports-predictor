@@ -18,7 +18,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -262,7 +262,7 @@ def save_model_artifact(
         "model_name": model_name,
         "algorithm": algorithm,
         "version": version,
-        "trained_at": datetime.now(timezone.utc).isoformat(),
+        "trained_at": datetime.now(UTC).isoformat(),
         **metadata,
     }
     s3.put_json(model_card_key, model_card)

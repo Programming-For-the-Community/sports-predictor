@@ -6,6 +6,7 @@ predict_event's own scoring/sorting/dispatch logic, not real inference.
 from unittest.mock import MagicMock, patch
 
 import event_prediction
+
 from library.serving import model_loader
 
 
@@ -290,7 +291,7 @@ class TestPredictEventDispatch:
         storage.get_event.return_value = None
         try:
             event_prediction.predict_event(storage, MagicMock(), MagicMock(), "missing")
-            assert False, "expected EventNotFoundError"
+            raise AssertionError("expected EventNotFoundError")
         except event_prediction.live_features.EventNotFoundError:
             pass
 
@@ -299,7 +300,7 @@ class TestPredictEventDispatch:
         storage.get_event.return_value = {"event_type": "qualifying"}
         try:
             event_prediction.predict_event(storage, MagicMock(), MagicMock(), "2024-1")
-            assert False, "expected MalformedEventError"
+            raise AssertionError("expected MalformedEventError")
         except event_prediction.live_features.MalformedEventError:
             pass
 

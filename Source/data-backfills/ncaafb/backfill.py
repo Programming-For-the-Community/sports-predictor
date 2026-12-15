@@ -50,11 +50,11 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import boto3
-
 import normalize
+
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.cfbd import CFBDClient
 from library.parsing import us_eastern_date_from_iso
@@ -309,7 +309,7 @@ def main() -> None:
     logger.info("Backfill complete in %.1fs: %d games processed, %d failed", elapsed, total_games, total_failed)
 
     if all_failures:
-        failure_key = f"ncaafb/backfill-failures/{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+        failure_key = f"ncaafb/backfill-failures/{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
         storage.put_raw_json(failure_key, {"failures": all_failures})
         logger.warning(
             "Wrote %d failures to s3://%s/%s -- re-running the script will retry the missing/failed weeks",

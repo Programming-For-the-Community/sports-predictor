@@ -12,14 +12,13 @@ The ncaafb_ingest module is registered in sys.modules by conftest.py,
 which also sets RAW_BUCKET_NAME before the module is imported.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
 from unittest.mock import MagicMock, call, patch
 
+import ncaafb_ingest
 import pytest
 from botocore.exceptions import ClientError
-
-import ncaafb_ingest
 
 
 def _game(game_id="1", home_id="2", away_id="52", completed=False, start_date="2025-09-28T20:25:00.000Z"):
@@ -327,7 +326,7 @@ class TestSeasonKickoff:
 
         result = ncaafb_ingest._season_kickoff(client, 2026)
 
-        assert result == datetime(2026, 8, 23, tzinfo=timezone.utc)
+        assert result == datetime(2026, 8, 23, tzinfo=UTC)
 
     def test_none_when_the_calendar_has_no_week_1_yet(self):
         client = MagicMock()
@@ -346,7 +345,7 @@ class TestSeasonKickoff:
 
         result = ncaafb_ingest._season_kickoff(client, 2026)
 
-        assert result == datetime(2026, 8, 23, tzinfo=timezone.utc)
+        assert result == datetime(2026, 8, 23, tzinfo=UTC)
 
 
 class TestRosterNeedsRefresh:
@@ -357,14 +356,14 @@ class TestRosterNeedsRefresh:
 
     def test_false_within_ttl_and_after_kickoff(self):
         mock_s3, store = _make_s3()
-        fresh = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        fresh = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         store[ncaafb_ingest._roster_marker_key(2025)] = json.dumps({"fetched_at": fresh}).encode()
         with patch.object(ncaafb_ingest, "_s3", mock_s3):
             assert ncaafb_ingest._roster_needs_refresh(2025, None) is False
 
     def test_true_past_ttl(self):
         mock_s3, store = _make_s3()
-        stale = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()
+        stale = (datetime.now(UTC) - timedelta(days=31)).isoformat()
         store[ncaafb_ingest._roster_marker_key(2025)] = json.dumps({"fetched_at": stale}).encode()
         with patch.object(ncaafb_ingest, "_s3", mock_s3):
             assert ncaafb_ingest._roster_needs_refresh(2025, None) is True
@@ -381,15 +380,15 @@ class TestRosterNeedsRefresh:
         # a week into the season, but the snapshot predates the real
         # season-opening roster (cuts/portal moves/walk-on promotions).
         mock_s3, store = _make_s3()
-        fetched_during_camp = datetime(2026, 8, 12, tzinfo=timezone.utc)
+        fetched_during_camp = datetime(2026, 8, 12, tzinfo=UTC)
         store[ncaafb_ingest._roster_marker_key(2025)] = json.dumps({"fetched_at": fetched_during_camp.isoformat()}).encode()
-        kickoff = datetime(2026, 8, 23, tzinfo=timezone.utc)
+        kickoff = datetime(2026, 8, 23, tzinfo=UTC)
         with patch.object(ncaafb_ingest, "_s3", mock_s3):
             assert ncaafb_ingest._roster_needs_refresh(2025, kickoff) is True
 
     def test_false_when_fetched_after_season_kickoff_and_within_ttl(self):
         mock_s3, store = _make_s3()
-        fetched_after_kickoff = datetime.now(timezone.utc) - timedelta(days=1)
+        fetched_after_kickoff = datetime.now(UTC) - timedelta(days=1)
         store[ncaafb_ingest._roster_marker_key(2025)] = json.dumps({"fetched_at": fetched_after_kickoff.isoformat()}).encode()
         kickoff = fetched_after_kickoff - timedelta(days=3)
         with patch.object(ncaafb_ingest, "_s3", mock_s3):
@@ -432,7 +431,7 @@ class TestFetchRosterIfStale:
 
     def test_fresh_cache_hit_skips_the_client_call(self):
         mock_s3, store = _make_s3()
-        fresh = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        fresh = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         store[ncaafb_ingest._roster_marker_key(2025)] = json.dumps({"fetched_at": fresh}).encode()
         client = MagicMock()
         client.get_calendar.return_value = []
@@ -448,7 +447,7 @@ class TestFetchRosterIfStale:
         # equivalent test for the full scenario this reproduces end to end.
         mock_s3, store = _make_s3()
         store[ncaafb_ingest._roster_marker_key(2025)] = json.dumps(
-            {"fetched_at": datetime(2026, 8, 12, tzinfo=timezone.utc).isoformat()},
+            {"fetched_at": datetime(2026, 8, 12, tzinfo=UTC).isoformat()},
         ).encode()
         client = MagicMock()
         client.get_calendar.return_value = [_calendar_week(season_type="regular", week=1, first_game_start="2026-08-23T00:00:00.000Z")]
@@ -504,7 +503,7 @@ class TestCurrentNcaafbSeason:
 
 
 class TestFetchOdds:
-    NOW = datetime(2026, 10, 21, 12, tzinfo=timezone.utc)
+    NOW = datetime(2026, 10, 21, 12, tzinfo=UTC)
 
     def test_finished_games_once_and_upcoming_games_every_run(self, _espn_odds_client):
         _espn_odds_client.get_event_odds.return_value = {"items": [{"details": "MIA -19.5"}]}

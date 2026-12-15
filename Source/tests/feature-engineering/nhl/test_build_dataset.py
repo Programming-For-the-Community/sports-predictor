@@ -9,10 +9,9 @@ import io
 import json
 from unittest.mock import MagicMock, call, patch
 
+import build_dataset
 import pandas as pd
 import pytest
-
-import build_dataset
 
 BOS, NYR = "1", "13"
 

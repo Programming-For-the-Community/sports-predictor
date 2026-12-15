@@ -26,6 +26,7 @@ import time
 from unittest.mock import MagicMock, patch
 
 import shared_predict_read
+
 from library.aws import serving_resources
 from library.schema.keys import event_key as build_event_key
 from library.storage.model_artifacts import current_version_key

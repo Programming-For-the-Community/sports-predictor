@@ -31,7 +31,7 @@ import concurrent.futures
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from library.storage.pipeline_storage import PipelineStorage
 
@@ -101,7 +101,7 @@ def run_batches(batches: list[list[int]], process_batch, storage: PipelineStorag
     logger.info("Backfill complete in %.1fs: %d games processed, %d failed", elapsed, total_games, total_failed)
 
     if all_failures:
-        failure_key = f"{sport}/backfill-failures/{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+        failure_key = f"{sport}/backfill-failures/{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
         storage.put_raw_json(failure_key, {"failures": all_failures})
         logger.warning(
             "Wrote %d failures to s3://%s/%s -- re-running the script will retry only the missing games",

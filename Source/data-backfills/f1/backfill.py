@@ -85,9 +85,10 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import normalize
+
 from library.http.f1 import DEFAULT_MIN_INTERVAL_SECONDS, JolpicaClient
 from library.storage.pipeline_storage import PipelineStorage
 
@@ -324,7 +325,7 @@ def main() -> None:
     )
 
     if all_failures:
-        failure_key = f"f1/backfill-failures/{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+        failure_key = f"f1/backfill-failures/{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
         storage.put_raw_json(failure_key, {"failures": all_failures})
         logger.warning(
             "Wrote %d failures to s3://%s/%s -- re-running the script will retry only the missing rounds",

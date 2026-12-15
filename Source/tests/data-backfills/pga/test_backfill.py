@@ -12,9 +12,8 @@ directory onto sys.path).
 """
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 import backfill
+import pytest
 
 
 def _calendar_entry(event_id="1", label="Some Championship"):

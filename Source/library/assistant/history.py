@@ -7,7 +7,7 @@ turns' thinking blocks are never sent back.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 MAX_EVENTS = 100
 
@@ -25,7 +25,7 @@ def load(memory, memory_id: str, actor: str, session: str) -> list[dict]:
 
 def save(memory, memory_id: str, actor: str, session: str, question: str, answer: str) -> None:
     memory.create_event(
-        memoryId=memory_id, actorId=actor, sessionId=session, eventTimestamp=datetime.now(timezone.utc),
+        memoryId=memory_id, actorId=actor, sessionId=session, eventTimestamp=datetime.now(UTC),
         payload=[
             {"conversational": {"content": {"text": question}, "role": "USER"}},
             {"conversational": {"content": {"text": answer}, "role": "ASSISTANT"}},

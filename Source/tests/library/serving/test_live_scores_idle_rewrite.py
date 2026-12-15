@@ -3,14 +3,14 @@ Unit tests for how often library.serving.live_scores_common rewrites a
 live-score cache that has no game in progress.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
 
 from library.serving import live_scores_common as common
 
-NOW = datetime(2026, 12, 1, 5, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 1, 5, tzinfo=UTC)
 FINAL = {"1": {"live": False, "completed": True, "home_score": 110, "away_score": 101}}
 LIVE = {"1": {"live": True, "completed": False, "home_score": 50, "away_score": 48}}
 

@@ -11,10 +11,10 @@ which is covered by tests/library/normalize/test_espn_*.py.
 The nba_normalize module is registered in sys.modules by conftest.py.
 """
 import json
-
 from unittest.mock import MagicMock, patch
 
 import nba_normalize
+
 from library.normalize import espn_handler
 
 # nba_normalize's own _storage singleton is reset before/after every test

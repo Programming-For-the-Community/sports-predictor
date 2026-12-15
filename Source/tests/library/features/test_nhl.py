@@ -5,10 +5,12 @@ hand-computed expected values. No AWS involved. Uses real NHL team ids
 (BOS=1, NYR=13, NYI=12, LA=8, VAN=22).
 """
 import pytest
+from _nhl_test_helpers import event as _event
+from _nhl_test_helpers import goalie as _goalie
+from _nhl_test_helpers import skater as _skater
+from _nhl_test_helpers import team_box as _team_box
 
 from library.features import nhl
-
-from _nhl_test_helpers import event as _event, goalie as _goalie, skater as _skater, team_box as _team_box
 
 BOS, NYR, NYI, LA, VAN = "1", "13", "12", "8", "22"
 

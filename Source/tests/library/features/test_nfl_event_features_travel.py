@@ -6,9 +6,9 @@ library.features.nfl_teams' real-team-id lookup tables. No AWS involved.
 Split out of what used to be one large test_nfl.py -- see
 test_nfl_event_features_core.py's own history note.
 """
-from library.features.nfl import build_event_features
-
 from _nfl_test_helpers import event as _event
+
+from library.features.nfl import build_event_features
 
 
 class TestBuildEventFeaturesTravel:

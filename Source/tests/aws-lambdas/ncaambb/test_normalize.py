@@ -12,10 +12,10 @@ tests/library/normalize/test_espn_*.py.
 The ncaambb_normalize module is registered in sys.modules by conftest.py.
 """
 import json
-
 from unittest.mock import MagicMock, patch
 
 import ncaambb_normalize
+
 from library.normalize import espn_handler
 
 # ncaambb_normalize's own _storage singleton is reset before/after every

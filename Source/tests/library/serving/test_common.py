@@ -10,18 +10,24 @@ weren't rewired to import from here). See their respective test files
 for the through-list_events/through-build_season_projection integration.
 """
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
 
 from library.parsing import us_eastern_date
 from library.serving import common
-from library.storage import event_list_snapshot
 from library.serving.common import (
-    enrich_bracket_team_names, enrich_participants, enrich_team_standings, latest_matching_row, list_models,
-    most_recent_event, prefetch_entities, row_model_version,
+    enrich_bracket_team_names,
+    enrich_participants,
+    enrich_team_standings,
+    latest_matching_row,
+    list_models,
+    most_recent_event,
+    prefetch_entities,
+    row_model_version,
 )
+from library.storage import event_list_snapshot
 
 
 class TestLatestMatchingRow:
@@ -358,7 +364,7 @@ class TestListModels:
 
 
 class TestIsCurrentOrUpcoming:
-    NOW = datetime(2026, 9, 27, 4, 3, tzinfo=timezone.utc)  # 12:03am ET
+    NOW = datetime(2026, 9, 27, 4, 3, tzinfo=UTC)  # 12:03am ET
 
     def _event(self, event_date, kickoff_time):
         return {"event_date": event_date, "kickoff_time": kickoff_time}
@@ -489,7 +495,7 @@ class TestListEventsEmbedsPredictions:
         return storage
 
     def test_scheduled_event_carries_its_cached_prediction(self):
-        event_date = us_eastern_date(datetime.now(timezone.utc) + timedelta(days=2))
+        event_date = us_eastern_date(datetime.now(UTC) + timedelta(days=2))
         bucket = _prediction_bucket({
             **_core_pointers("nba", 2),
             "predictions-cache/nba/events/SPORT#NBA#EVENT#e1.json": {
@@ -503,7 +509,7 @@ class TestListEventsEmbedsPredictions:
         assert result["events"][0]["prediction"] == {"predictions": {}, "stale": False}
 
     def test_uncached_event_carries_a_null_prediction(self):
-        event_date = us_eastern_date(datetime.now(timezone.utc) + timedelta(days=2))
+        event_date = us_eastern_date(datetime.now(UTC) + timedelta(days=2))
         bucket = _prediction_bucket(_core_pointers("nba", 2))
 
         result = common.list_events_grouped_by_day(self._storage(event_date), MagicMock(), "nba", "scheduled", model_bucket=bucket)
@@ -511,7 +517,7 @@ class TestListEventsEmbedsPredictions:
         assert result["events"][0]["prediction"] is None
 
     def test_no_prediction_key_without_a_bucket(self):
-        event_date = us_eastern_date(datetime.now(timezone.utc) + timedelta(days=2))
+        event_date = us_eastern_date(datetime.now(UTC) + timedelta(days=2))
 
         result = common.list_events_grouped_by_day(self._storage(event_date), MagicMock(), "nba", "scheduled")
 

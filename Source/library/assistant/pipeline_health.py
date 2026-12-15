@@ -7,7 +7,7 @@ each pipeline Lambda's runs and errors over the last two days.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from boto3.dynamodb.conditions import Key
 
@@ -75,7 +75,7 @@ def lambda_runs(cloudwatch, project: str, sports: list[str], now: datetime) -> d
         runs, errors = results.get(f"{qid}r", {}), results.get(f"{qid}e", {})
         active = [t for t, v in zip(runs.get("Timestamps", []), runs.get("Values", [])) if v]
         by_sport[sport].append({"stage": stage, "runs": int(sum(runs.get("Values", []))), "errors": int(sum(errors.get("Values", []))),
-                                "last_run_hour_utc": max(active).astimezone(timezone.utc).strftime("%Y-%m-%d %H:00") if active else None})
+                                "last_run_hour_utc": max(active).astimezone(UTC).strftime("%Y-%m-%d %H:00") if active else None})
     return by_sport
 
 

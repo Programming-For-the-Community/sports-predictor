@@ -69,9 +69,9 @@ import os
 from datetime import date, timedelta
 
 import boto3
+import enrichment
 from botocore.exceptions import ClientError
 
-import enrichment
 from library.aws.account import get_account_id
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.espn_core import EspnCoreApiClient

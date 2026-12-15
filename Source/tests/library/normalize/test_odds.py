@@ -4,7 +4,7 @@ ESPN responses: the scoreboard's ATL at ORL (2026-10-21) and the core
 API's OKC at SAS (401909090, after it went final).
 """
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from unittest.mock import MagicMock
 
 from library.normalize import odds
@@ -145,7 +145,7 @@ class TestFetchEventOdds:
 
 
 class TestLockEventOdds:
-    NOW = datetime(2026, 10, 22, 23, 50, tzinfo=timezone.utc)
+    NOW = datetime(2026, 10, 22, 23, 50, tzinfo=UTC)
 
     def test_saves_each_current_line_marked_locked(self):
         client = MagicMock()

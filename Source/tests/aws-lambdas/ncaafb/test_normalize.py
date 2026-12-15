@@ -10,7 +10,6 @@ The ncaafb_normalize module is registered in sys.modules by conftest.py.
 """
 import json
 from datetime import date, timedelta
-
 from unittest.mock import MagicMock, patch
 
 import ncaafb_normalize

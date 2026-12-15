@@ -7,10 +7,12 @@ dropped. Uses real NHL team ids (BOS=1, NYR=13, LA=8, ARI=24, UTAH=129764).
 import logging
 
 import pytest
+from _nhl_test_helpers import event as _event
+from _nhl_test_helpers import goalie as _goalie
+from _nhl_test_helpers import skater as _skater
+from _nhl_test_helpers import team_box as _team_box
 
 from library.features import nhl, nhl_dataset
-
-from _nhl_test_helpers import event as _event, goalie as _goalie, skater as _skater, team_box as _team_box
 
 BOS, NYR, LA, ARIZONA, UTAH = "1", "13", "8", "24", "129764"
 logger = logging.getLogger("test")

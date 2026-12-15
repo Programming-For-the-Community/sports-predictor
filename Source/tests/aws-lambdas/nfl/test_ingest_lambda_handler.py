@@ -17,7 +17,6 @@ module level by the handler).
 from unittest.mock import MagicMock, call, patch
 
 import nfl_ingest
-
 from _ingest_test_helpers import (
     SEASON_YEAR,
     completed_event,

@@ -6,7 +6,7 @@ MagicMocks.
 No TestRoundLabel here, unlike test_ncaafb_reads.py -- NBA has no
 postseason-round concept at all (see nba_reads.py's own docstring).
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 from library.parsing import us_eastern_date
@@ -24,7 +24,7 @@ from library.serving import nba_reads
 # (any time after ~8pm Eastern) and would make a "yesterday" fixture
 # collide with what list_events considers "today" during that window.
 def _future(days: int) -> str:
-    return us_eastern_date(datetime.now(timezone.utc) + timedelta(days=days))
+    return us_eastern_date(datetime.now(UTC) + timedelta(days=days))
 
 
 def _event(event_key, event_date, home_id, away_id, status="scheduled", season=2026, home_score=None, away_score=None):
@@ -81,7 +81,7 @@ class TestListEvents:
     def test_a_stale_never_played_scheduled_event_does_not_mask_a_real_upcoming_date(self):
         storage = MagicMock()
         predictions_table = MagicMock()
-        stale_date = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=400))
+        stale_date = us_eastern_date(datetime.now(UTC) - timedelta(days=400))
         storage.get_all_events.return_value = [
             _event("stale", stale_date, "13", "2", season=2024),
             _event("e2", _future(4), "13", "17"),
@@ -95,7 +95,7 @@ class TestListEvents:
     def test_a_past_dated_scheduled_event_is_excluded_even_when_another_event_is_upcoming(self):
         storage = MagicMock()
         predictions_table = MagicMock()
-        yesterday = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=1))
+        yesterday = us_eastern_date(datetime.now(UTC) - timedelta(days=1))
         storage.get_all_events.return_value = [
             _event("e1", yesterday, "13", "2"),
             _event("e2", _future(2), "13", "17"),
@@ -136,7 +136,7 @@ class TestListEvents:
         # tip-off is still being played after midnight Eastern.
         storage = MagicMock()
         predictions_table = MagicMock()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         yesterday = us_eastern_date(now - timedelta(days=1))
         late_game = _event("late", yesterday, "13", "17")
         late_game["kickoff_time"] = (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")

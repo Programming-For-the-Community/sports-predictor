@@ -1,0 +1,18 @@
+target-version = "py312"
+line-length = 140
+extend-exclude = ["**/build/**", "**/.terraform/**", "Source/front-end/**"]
+
+[lint]
+# E/W pycodestyle, F pyflakes, I import order, B bugbear, UP pyupgrade.
+select = ["E", "W", "F", "I", "B", "UP"]
+# E501: line length is left to review.
+# E402: scripts and tests adjust sys.path before importing.
+# B905: zip() strictness is not enforced.
+# F401: modules re-export names that other modules and tests import.
+ignore = ["E501", "E402", "B905", "F401"]
+
+[lint.isort]
+known-first-party = ["library"]
+
+[lint.flake8-bugbear]
+extend-immutable-calls = ["library.ml.backtest.RunOptions"]

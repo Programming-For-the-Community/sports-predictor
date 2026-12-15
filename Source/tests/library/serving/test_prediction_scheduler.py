@@ -1,9 +1,10 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
-from library.serving import prediction_scheduler as scheduler
 from test_prediction_snapshots import FakeTable
 
-NOW = datetime(2026, 9, 27, 16, 0, tzinfo=timezone.utc)
+from library.serving import prediction_scheduler as scheduler
+
+NOW = datetime(2026, 9, 27, 16, 0, tzinfo=UTC)
 
 
 class StateTable(FakeTable):
@@ -177,7 +178,7 @@ class TestStartOfEventSnapshot:
     def _event(self, event_type="field", event_date="2026-09-17"):
         return {"event_key": "SPORT#X#EVENT#9", "event_id": "9", "event_type": event_type, "event_date": event_date}
 
-    def _tick(self, sport, event, table=None, when=datetime(2026, 9, 17, 11, 5, tzinfo=timezone.utc)):
+    def _tick(self, sport, event, table=None, when=datetime(2026, 9, 17, 11, 5, tzinfo=UTC)):
         table = table if table is not None else StateTable([])
         calls = []
         scheduler.run_tick(
@@ -191,17 +192,17 @@ class TestStartOfEventSnapshot:
         assert calls == [("proj-pga-predict", {"detail-type": "SnapshotPrediction", "event_id": "9"})]
 
     def test_pga_also_tries_the_day_before_so_a_failed_attempt_has_a_retry(self):
-        calls, _ = self._tick("pga", self._event(), when=datetime(2026, 9, 16, 11, 5, tzinfo=timezone.utc))
+        calls, _ = self._tick("pga", self._event(), when=datetime(2026, 9, 16, 11, 5, tzinfo=UTC))
 
         assert len(calls) == 1
 
     def test_pga_does_not_snapshot_once_the_tournament_is_under_way(self):
-        calls, _ = self._tick("pga", self._event(), when=datetime(2026, 9, 18, 11, 5, tzinfo=timezone.utc))
+        calls, _ = self._tick("pga", self._event(), when=datetime(2026, 9, 18, 11, 5, tzinfo=UTC))
 
         assert calls == []
 
     def test_f1_snapshots_on_race_day_only_never_the_day_before(self):
-        before, _ = self._tick("f1", self._event(), when=datetime(2026, 9, 16, 11, 5, tzinfo=timezone.utc))
+        before, _ = self._tick("f1", self._event(), when=datetime(2026, 9, 16, 11, 5, tzinfo=UTC))
         race_day, _ = self._tick("f1", self._event())
 
         assert before == []
@@ -215,7 +216,7 @@ class TestStartOfEventSnapshot:
         assert match_play == []
 
     def test_waits_until_after_the_daily_ingest_has_landed(self):
-        calls, _ = self._tick("f1", self._event(), when=datetime(2026, 9, 17, 9, 0, tzinfo=timezone.utc))
+        calls, _ = self._tick("f1", self._event(), when=datetime(2026, 9, 17, 9, 0, tzinfo=UTC))
 
         assert calls == []
 
@@ -230,8 +231,8 @@ class TestStartOfEventSnapshot:
         event = self._event()
         _, table = self._tick("f1", event)
 
-        in_flight, _ = self._tick("f1", event, table, when=datetime(2026, 9, 17, 11, 10, tzinfo=timezone.utc))
-        retried, _ = self._tick("f1", event, table, when=datetime(2026, 9, 17, 11, 20, tzinfo=timezone.utc))
+        in_flight, _ = self._tick("f1", event, table, when=datetime(2026, 9, 17, 11, 10, tzinfo=UTC))
+        retried, _ = self._tick("f1", event, table, when=datetime(2026, 9, 17, 11, 20, tzinfo=UTC))
 
         assert in_flight == []
         assert len(retried) == 1
@@ -349,6 +350,6 @@ def test_pga_looks_back_far_enough_to_see_a_monday_finish():
             return []
 
     table = Recorder()
-    scheduler.upcoming_events(table, "pga", datetime(2026, 9, 28, 16, 0, tzinfo=timezone.utc))
+    scheduler.upcoming_events(table, "pga", datetime(2026, 9, 28, 16, 0, tzinfo=UTC))
 
     assert table.values[1:] == ("2026-09-23", "2026-09-29")

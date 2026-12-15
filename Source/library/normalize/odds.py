@@ -15,7 +15,7 @@ over it.
 """
 import posixpath
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from library.schema.keys import event_key
 
@@ -172,7 +172,7 @@ def lock_event_odds(client, sport: str, event_ids, *, put_json, logger, now: dat
     marked `locked_at`, which normalize then makes the event's line for good.
     (locked, failed); an event with no line listed counts as neither, so the
     scheduler's next attempt tries it again."""
-    locked_at = (now or datetime.now(timezone.utc)).isoformat()
+    locked_at = (now or datetime.now(UTC)).isoformat()
     locked = failed = 0
     for event_id in event_ids:
         try:

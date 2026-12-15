@@ -7,10 +7,9 @@ imports from library.features.common) have their own dedicated tests in
 test_common_basketball.py, not duplicated here.
 """
 import pytest
+from _ncaambb_test_helpers import event as _event
 
 from library.features.ncaambb import build_event_features, build_player_features, is_conference_game
-
-from _ncaambb_test_helpers import event as _event
 
 
 class TestIsConferenceGame:

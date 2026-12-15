@@ -12,13 +12,12 @@ enrichment is registered on sys.path by conftest.py (same convention as
 predict/'s live_features.py, model_loader.py).
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
 from unittest.mock import MagicMock
 
-from botocore.exceptions import ClientError
-
 import enrichment
+from botocore.exceptions import ClientError
 
 BUCKET = "test-bucket"
 
@@ -239,7 +238,7 @@ class TestCachedOrFetch:
 
     def test_fresh_cache_hit_does_not_call_fetch(self):
         mock_s3 = _make_s3()
-        fresh = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        fresh = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         _prime_cache(mock_s3, "some/key.json", {"value": 1}, fetched_at=fresh)
         fetch = MagicMock()
 
@@ -250,7 +249,7 @@ class TestCachedOrFetch:
 
     def test_stale_cache_past_ttl_calls_fetch(self):
         mock_s3 = _make_s3()
-        stale = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        stale = (datetime.now(UTC) - timedelta(days=10)).isoformat()
         _prime_cache(mock_s3, "some/key.json", {"value": 1}, fetched_at=stale)
         fetch = MagicMock(return_value={"value": 2})
 
@@ -261,12 +260,12 @@ class TestCachedOrFetch:
 
     def test_fetch_failure_propagates_rather_than_masking_with_stale_data(self):
         mock_s3 = _make_s3()
-        stale = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        stale = (datetime.now(UTC) - timedelta(days=10)).isoformat()
         _prime_cache(mock_s3, "some/key.json", {"value": 1}, fetched_at=stale)
         fetch = MagicMock(side_effect=RuntimeError("ESPN 500"))
 
         try:
             enrichment._cached_or_fetch(mock_s3, BUCKET, "some/key.json", 7, fetch)
-            assert False, "expected RuntimeError to propagate"
+            raise AssertionError("expected RuntimeError to propagate")
         except RuntimeError:
             pass

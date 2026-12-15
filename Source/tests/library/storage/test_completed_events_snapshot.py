@@ -2,14 +2,14 @@
 Unit tests for library.storage.completed_events_snapshot -- an in-memory
 fake stands in for the model bucket, storage is a MagicMock.
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
 
 from library.storage import completed_events_snapshot
 
-NOW = datetime(2026, 11, 2, 17, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 2, 17, 0, tzinfo=UTC)
 OLD = {"event_key": "E1", "event_date": "2025-03-01", "status": "completed"}
 RECENT = {"event_key": "E2", "event_date": "2026-11-01", "status": "completed"}
 

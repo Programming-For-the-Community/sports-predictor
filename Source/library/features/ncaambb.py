@@ -44,7 +44,6 @@ Genuinely different from NBA, not just renamed:
 """
 from library.features import common
 from library.features.basketball_extras import basketball_extra_columns
-from library.features.schedule import SiteTable
 from library.features.common import (
     DEFAULT_ROLLING_WINDOW,
     _season_record,
@@ -52,7 +51,7 @@ from library.features.common import (
     current_streak,
     rolling_team_scoring_averages,
 )
-
+from library.features.schedule import SiteTable
 
 SITES = SiteTable(by_state=True)
 

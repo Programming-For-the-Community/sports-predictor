@@ -18,10 +18,10 @@ import base64
 import json
 import logging
 import re
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
-from typing import Callable, Iterator
+from datetime import UTC, date, datetime, timezone
 
 from library.assistant import favorite_names, gen_ai_spans, guardrail, history, preferences, usage, user_store
 from library.assistant.date_ranges import eastern_today
@@ -119,7 +119,7 @@ def widest_table(answer: str) -> int:
     return widest
 
 
-def _unbacked(answer: str, turn: "_Turn") -> tuple[str, str | None] | None:
+def _unbacked(answer: str, turn: _Turn) -> tuple[str, str | None] | None:
     """(reminder, fallback) when the answer claims what this turn didn't do,
     or has a table too wide to read; a None fallback keeps the answer."""
     if (_SAVED.search(answer) or _SAVED_LINE.search(answer)) and not (FAVORITE_TOOL_NAMES | PREFERENCE_TOOL_NAMES) & set(turn.sources):
@@ -144,7 +144,7 @@ _EVENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
 def _utc_today() -> date:
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 def _today_note(eastern: date, utc: date) -> str:

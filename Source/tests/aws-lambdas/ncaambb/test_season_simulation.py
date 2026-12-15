@@ -307,7 +307,7 @@ class TestSimulateSeason:
         )
 
         assert set(result) == set(teams)
-        for team_id, row in result.items():
+        for _team_id, row in result.items():
             for key in (
                 "conference_tournament_champion_probability", "ncaa_tournament_probability",
                 "sweet_16_probability", "national_champion_probability",

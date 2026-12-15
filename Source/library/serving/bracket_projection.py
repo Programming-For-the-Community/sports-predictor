@@ -5,7 +5,7 @@ games, and each real game's own logged pre-game win probability.
 """
 import logging
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from types import ModuleType
 
 from boto3.dynamodb.conditions import Key
@@ -80,6 +80,6 @@ def postseason_active(storage, sport: str, is_postseason: Callable[[dict], bool]
     the last POSTSEASON_TRAILING_DAYS days."""
     if any(is_postseason(event) for event in storage.get_all_events(sport, status="scheduled")):
         return True
-    today = today or date.fromisoformat(us_eastern_date(datetime.now(timezone.utc)))
+    today = today or date.fromisoformat(us_eastern_date(datetime.now(UTC)))
     since = (today - timedelta(days=POSTSEASON_TRAILING_DAYS)).isoformat()
     return any(is_postseason(event) for event in storage.get_all_events(sport, status="completed", since_date=since))

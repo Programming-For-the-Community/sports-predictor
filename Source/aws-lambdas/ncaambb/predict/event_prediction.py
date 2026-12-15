@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, timezone
 
 import live_features
+
 from library.schema.keys import entity_key as build_entity_key
 from library.schema.keys import event_key as build_event_key
 from library.serving import event_prediction_common as common

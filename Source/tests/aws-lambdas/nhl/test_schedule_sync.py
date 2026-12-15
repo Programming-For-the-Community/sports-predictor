@@ -7,9 +7,8 @@ The nhl_schedule_sync module is registered in sys.modules by conftest.py.
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
-
 import nhl_schedule_sync
+from botocore.exceptions import ClientError
 
 TODAY = date(2026, 10, 9)
 

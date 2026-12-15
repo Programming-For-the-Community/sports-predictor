@@ -28,7 +28,7 @@ import concurrent.futures
 import json
 import logging
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import boto3
 
@@ -72,7 +72,7 @@ def _cancel_stale_scheduled_events(storage: PipelineStorage) -> int:
     game could still be legitimately upcoming. Run once per invocation
     (not per S3 record) -- idempotent and cheap (one sport-status-index
     Query). Returns how many rows were corrected, purely for logging."""
-    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=STALE_UNPLAYED_MAX_AGE_DAYS)).isoformat()
+    cutoff = (datetime.now(UTC).date() - timedelta(days=STALE_UNPLAYED_MAX_AGE_DAYS)).isoformat()
     stale = [e for e in storage.get_events_by_status(SPORT, "scheduled") if e.get("event_date", "") < cutoff]
     for event in stale:
         event["status"] = "canceled"

@@ -5,12 +5,11 @@ MagicMocks.
 """
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 import event_prediction
 import live_features
-from library.serving import model_loader
-from library.serving import pga_reads
+import pytest
+
+from library.serving import model_loader, pga_reads
 
 
 def _field_event(event_id="999", status="scheduled", result=None, par=70):

@@ -24,13 +24,12 @@ from library.features.box_history import live_paired_history
 from library.features.coach_history import event_coach_id, live_coach_columns
 from library.features.common import TEAM_HISTORY_GAMES
 from library.features.elo import sport_elo_ratings
-from library.features.matchup import live_matchup_columns
-from library.features.live_orchestration import EventNotFoundError, MalformedEventError
+from library.features.live_orchestration import EventNotFoundError, MalformedEventError, is_roster_entry_fresh
 from library.features.live_orchestration import home_away_ids as _home_away_ids
-from library.features.live_orchestration import is_roster_entry_fresh
 from library.features.live_orchestration import live_elo_ratings as _live_elo_ratings
 from library.features.live_orchestration import recent_volume as _recent_volume
 from library.features.live_orchestration import top_n_by_recent_volume as _top_n_by_recent_volume
+from library.features.matchup import live_matchup_columns
 from library.features.nfl import build_event_features, build_player_features
 from library.features.nfl_teams import is_real_franchise_matchup
 from library.schema.keys import player_key

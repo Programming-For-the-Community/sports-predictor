@@ -5,11 +5,11 @@ real NCAAMBBClient with its HTTP session faked -- no network access.
 Covers both the endpoints/params the client requests and how normalize.py
 maps each response into this project's schema.
 """
-import pytest
-
-from _espn_payloads import basketball_summary, fake_session, scoreboard_event, scoreboard_payload, teams_payload
-from library.http.ncaambb import NCAAMBBClient
 import normalize
+import pytest
+from _espn_payloads import basketball_summary, fake_session, scoreboard_event, scoreboard_payload, teams_payload
+
+from library.http.ncaambb import NCAAMBBClient
 
 TEST_DATE = "20250118"
 EVENT_ID = "401705999"

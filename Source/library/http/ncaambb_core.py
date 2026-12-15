@@ -38,7 +38,7 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 
-from library.http.client import HttpClient, REQUEST_TIMEOUT_SECONDS
+from library.http.client import REQUEST_TIMEOUT_SECONDS, HttpClient
 
 logger = logging.getLogger(__name__)
 

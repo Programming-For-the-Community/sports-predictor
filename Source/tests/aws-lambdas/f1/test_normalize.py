@@ -12,13 +12,11 @@ exercise the dispatch/wiring only.
 The f1_normalize module is registered in sys.modules by conftest.py.
 """
 import json
-
-import pytest
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
-
 import f1_normalize
+import pytest
+from botocore.exceptions import ClientError
 
 # f1_normalize's own _storage singleton is reset before/after every test
 # in this directory by conftest.py's own _reset_f1_singletons fixture.

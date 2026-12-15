@@ -67,7 +67,7 @@ import json
 import logging
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import boto3
 
@@ -123,7 +123,7 @@ def idle_training_instances(cluster_name: str, project_tag_value: str, grace_per
     that never registered as an ECS container instance at all, which past
     the grace period is itself a sign something's stuck, not a reason to
     leave it running."""
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=grace_period_minutes)
+    cutoff = datetime.now(UTC) - timedelta(minutes=grace_period_minutes)
     candidates = [i["InstanceId"] for i in _running_training_instances(project_tag_value) if i["LaunchTime"] <= cutoff]
     if not candidates:
         return []
@@ -164,7 +164,7 @@ def _maybe_schedule_retry(context, project_tag_value: str, retry_count: int, ret
         logger.info("No training instances still running -- nothing left to check on later.")
         return
 
-    fire_at = datetime.now(timezone.utc) + timedelta(minutes=retry_delay_minutes)
+    fire_at = datetime.now(UTC) + timedelta(minutes=retry_delay_minutes)
     name = f"ec2-training-reaper-retry-{uuid.uuid4().hex[:8]}"
     scheduler.create_schedule(
         Name=name,

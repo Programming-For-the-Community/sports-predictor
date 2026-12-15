@@ -37,7 +37,7 @@ entities it counts toward in `entities`. An amount record built with
 `entity_misses` also carries every such entity's own average miss.
 """
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 MIN_BAND_SAMPLE = 5
 RECENT_PERIODS = 6
@@ -386,6 +386,6 @@ def build_scorecard(sport: str, season: int | None, period_kind: str, records: l
         "sport": sport,
         "season": season,
         "period_kind": period_kind,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "models": records,
     }

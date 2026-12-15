@@ -56,12 +56,13 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
+
+import normalize
 
 from library.http.pga import PGAClient
 from library.normalize.pga import is_flat_stroke_play
 from library.normalize.pga_matchplay import is_exhibition, is_supported_match_play
-import normalize
 from library.storage.pipeline_storage import PipelineStorage
 
 logging.basicConfig(
@@ -327,7 +328,7 @@ def main() -> None:
     )
 
     if all_empty_events:
-        empty_key = f"pga/backfill-empty-events/{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+        empty_key = f"pga/backfill-empty-events/{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
         storage.put_raw_json(empty_key, {"empty_events": all_empty_events})
         logger.warning(
             "Wrote %d tournament(s) with no ESPN competitor data to s3://%s/%s for review -- these are real "
@@ -336,7 +337,7 @@ def main() -> None:
         )
 
     if all_failures:
-        failure_key = f"pga/backfill-failures/{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+        failure_key = f"pga/backfill-failures/{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
         storage.put_raw_json(failure_key, {"failures": all_failures})
         logger.warning(
             "Wrote %d failures to s3://%s/%s -- re-running the script will retry only the missing tournaments",

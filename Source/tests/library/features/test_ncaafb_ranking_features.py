@@ -4,9 +4,9 @@ team-week granularity feature row for the National Ranking model, a new
 model shape distinct from build_event_features/build_player_features (see
 that function's own docstring).
 """
-from library.features.ncaafb import build_team_week_features
-
 from _ncaafb_test_helpers import event as _event
+
+from library.features.ncaafb import build_team_week_features
 
 
 class TestBuildTeamWeekFeatures:

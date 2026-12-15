@@ -6,11 +6,11 @@ library.storage.prediction_cache on a cache miss.
 import logging
 import re
 from collections import defaultdict
-from datetime import datetime, timezone
-
-from boto3.dynamodb.conditions import Key
+from datetime import UTC, datetime, timezone
 
 import live_features
+from boto3.dynamodb.conditions import Key
+
 from library.features.pga import TOURNAMENT_ROUNDS
 from library.features.pga_form import ROUND_HOLES, partial_round
 from library.schema.keys import event_key as build_event_key
@@ -256,7 +256,7 @@ def predict_field_event(storage, s3, predictions_table, event_id: str) -> dict:
         "par": event.get("par"),
         "cutline": cutline,
         "field": field,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -297,7 +297,7 @@ def _predict_two_sided_event(
         "home": side_summary(storage, home) if home else None,
         "away": side_summary(storage, away) if away else None,
         "predictions": {prediction_key: model_scored} if model_scored is not None else {},
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
     if event.get("status") == "completed" and home is not None:
         home_result = home.get("result") or {}
@@ -364,7 +364,7 @@ def snapshot_event(storage, s3, predictions_table, event_id: str) -> int:
     event = storage.get_event(event_key_value)
     if event is None or event.get("event_type") != "field" or not _tournament_not_started(event):
         return 0
-    started = datetime.now(timezone.utc).isoformat()
+    started = datetime.now(UTC).isoformat()
     compute_and_cache_event(storage, s3, predictions_table, event_id)
     return snapshots.snapshot_event_predictions(
         predictions_table, event_key_value, snapshots.FINAL_PREGAME, started, overwrite=False,
@@ -386,7 +386,7 @@ def snapshot_round(storage, s3, predictions_table, event_id: str, round_number: 
         return 0
     if snapshots.has_snapshot(predictions_table, event_key_value, label):
         return 0
-    started = datetime.now(timezone.utc).isoformat()
+    started = datetime.now(UTC).isoformat()
     compute_and_cache_event(storage, s3, predictions_table, event_id)
     return snapshots.snapshot_event_predictions(predictions_table, event_key_value, label, started, overwrite=False)
 

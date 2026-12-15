@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 
 TARGET_VARIABLES = ("TARGET_STAT", "SCORE_TARGET", "TARGET")
 SLOWEST_PER_RUN = 3
@@ -74,7 +74,7 @@ def _run(sfn, execution: dict) -> tuple[dict, list[dict]]:
     output = detail.get("output")
     tasks = task_rows(json.loads(output)) if output else []
     timed = sorted((t for t in tasks if t["minutes"] is not None), key=lambda t: -t["minutes"])
-    run = {"started_utc": execution["startDate"].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M"), "status": execution["status"],
+    run = {"started_utc": execution["startDate"].astimezone(UTC).strftime("%Y-%m-%d %H:%M"), "status": execution["status"],
            "wall_minutes": _minutes(execution["startDate"], execution.get("stopDate")), "tasks": len(tasks),
            "failed_tasks": sum(1 for t in tasks if not t["ok"]),
            "slowest": [f"{t['sport']} {t['model']}: {t['minutes']} min" for t in timed[:SLOWEST_PER_RUN]]}
@@ -82,8 +82,8 @@ def _run(sfn, execution: dict) -> tuple[dict, list[dict]]:
 
 
 def report(sfn, arn: str, start: date, end: date, sport: str | None = None) -> dict:
-    begin = datetime.combine(start, time.min, tzinfo=timezone.utc)
-    finish = datetime.combine(end + timedelta(days=1), time.min, tzinfo=timezone.utc)
+    begin = datetime.combine(start, time.min, tzinfo=UTC)
+    finish = datetime.combine(end + timedelta(days=1), time.min, tzinfo=UTC)
     runs, per_model = [], defaultdict(list)
     for execution in _executions(sfn, arn, begin, finish):
         run, tasks = _run(sfn, execution)

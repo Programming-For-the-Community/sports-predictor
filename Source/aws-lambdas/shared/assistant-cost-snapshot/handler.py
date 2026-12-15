@@ -10,7 +10,7 @@ document yet) does so on its own.
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import boto3
 
@@ -43,7 +43,7 @@ def lambda_handler(event, context):
         _get_s3(),
         account_id=os.environ["AWS_ACCOUNT_ID"],
         budget_name=os.environ["PROJECT_BUDGET_NAME"],
-        today=datetime.now(timezone.utc).date(),
+        today=datetime.now(UTC).date(),
         settings=ProducerSettings.from_env(),
         backfill=bool((event or {}).get("backfill")),
     )

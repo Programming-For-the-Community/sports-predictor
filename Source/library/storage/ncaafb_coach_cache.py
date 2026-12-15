@@ -15,7 +15,7 @@ ncaafb_team_cache.py's own docstring describes between shared caching/
 lookup and ingest-only orchestration.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
 
@@ -38,7 +38,7 @@ def get_cached_coaches(s3, bucket: str, client, season: int) -> list[dict]:
         response = s3.get_object(Bucket=bucket, Key=key, ExpectedBucketOwner=get_account_id())
         cached = json.loads(response["Body"].read())
         fetched_at = datetime.fromisoformat(cached["fetched_at"])
-        if datetime.now(timezone.utc) - fetched_at < timedelta(days=COACHES_CACHE_TTL_DAYS):
+        if datetime.now(UTC) - fetched_at < timedelta(days=COACHES_CACHE_TTL_DAYS):
             return cached["data"]
     except (ClientError, json.JSONDecodeError, KeyError):
         pass  # cache miss or malformed entry -- fetch fresh below
@@ -46,7 +46,7 @@ def get_cached_coaches(s3, bucket: str, client, season: int) -> list[dict]:
     data = client.get_coaches(season)
     s3.put_object(
         Bucket=bucket, Key=key,
-        Body=json.dumps({"fetched_at": datetime.now(timezone.utc).isoformat(), "data": data}),
+        Body=json.dumps({"fetched_at": datetime.now(UTC).isoformat(), "data": data}),
         ContentType="application/json",
         ExpectedBucketOwner=get_account_id(),
     )

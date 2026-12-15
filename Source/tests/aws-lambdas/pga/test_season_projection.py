@@ -5,9 +5,9 @@ model_loader/season_simulation are exercised for real where cheap
 (season_simulation especially -- it's pure and fast); storage/s3/
 predictions_table are MagicMocks.
 """
-import pytest
 from unittest.mock import MagicMock, patch
 
+import pytest
 import season_projection
 
 

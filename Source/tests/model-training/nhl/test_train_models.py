@@ -7,10 +7,9 @@ tournament itself or any real algorithm fitting.
 """
 from unittest.mock import MagicMock, patch
 
+import nhl_training
 import pandas as pd
 import pytest
-
-import nhl_training
 import train_score_model
 import train_win_probability_model
 

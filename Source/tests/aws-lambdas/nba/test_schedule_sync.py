@@ -7,9 +7,8 @@ The nba_schedule_sync module is registered in sys.modules by conftest.py.
 """
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
-
 import nba_schedule_sync
+from botocore.exceptions import ClientError
 
 
 def _event(season_type=2):

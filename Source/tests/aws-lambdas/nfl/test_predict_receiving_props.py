@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import event_prediction
 import live_features
+
 from library.serving import model_loader
 
 

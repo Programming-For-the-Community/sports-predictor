@@ -11,9 +11,9 @@ predict/) is registered by conftest.py.
 from datetime import date
 from unittest.mock import MagicMock
 
+import live_features
 import pytest
 
-import live_features
 from library.features import basketball_live
 
 

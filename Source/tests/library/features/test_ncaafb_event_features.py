@@ -5,10 +5,9 @@ None -- no data source exists), and the conference/bowl/playoff/travel
 fields that replace NFL's static divisional table. No AWS involved.
 """
 import pytest
+from _ncaafb_test_helpers import event as _event
 
 from library.features.ncaafb import build_event_features
-
-from _ncaafb_test_helpers import event as _event
 
 _COORDS = {"333": (33.2083, -87.5504), "61": (33.9498, -83.3733)}  # Alabama, Georgia
 

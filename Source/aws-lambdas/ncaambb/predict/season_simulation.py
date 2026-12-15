@@ -55,7 +55,7 @@ known (same "decide from real numbers, not a guess" discipline as this
 project's own training_seconds tracking).
 """
 import random
-from typing import Callable
+from collections.abc import Callable
 
 from library.features.common import DEFAULT_STARTING_RATING, expected_score
 from library.features.elo import params_for

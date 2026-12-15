@@ -15,10 +15,11 @@ every test here.
 """
 from unittest.mock import MagicMock, patch
 
-from library.serving import model_loader
 import ncaafb_predict
 import season_projection
 import season_simulation
+
+from library.serving import model_loader
 
 
 def _completed_event(event_key, season, home_id, away_id, home_score, away_score, *,

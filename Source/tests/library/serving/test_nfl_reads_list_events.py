@@ -10,15 +10,16 @@ test_nfl_reads_season_projection.py for this file's siblings, one per
 concern. Shared fixtures live in _nfl_reads_test_helpers.py (not
 test_-prefixed, so pytest never collects it as a test module itself).
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import MagicMock
-
-from library.parsing import us_eastern_date
-from library.serving import common, nfl_reads
 
 from _nfl_reads_test_helpers import completed_event as _completed_event
 from _nfl_reads_test_helpers import prediction_row as _prediction_row
 from _nfl_reads_test_helpers import scheduled_event as _scheduled_event
+
+from library.parsing import us_eastern_date
+from library.serving import common, nfl_reads
+
 
 # "scheduled" event_dates are relative to today, not hardcoded -- list_events'
 # soonest-upcoming-week scoping ignores anything more than a few days in the
@@ -30,7 +31,7 @@ from _nfl_reads_test_helpers import scheduled_event as _scheduled_event
 # runner, which is a day ahead of Eastern for several hours every evening
 # (any time after ~8pm Eastern).
 def _future(days: int) -> str:
-    return us_eastern_date(datetime.now(timezone.utc) + timedelta(days=days))
+    return us_eastern_date(datetime.now(UTC) + timedelta(days=days))
 
 
 class TestListEvents:
@@ -153,7 +154,7 @@ class TestListEvents:
 
     def test_a_stale_never_played_scheduled_event_does_not_mask_a_real_upcoming_week(self):
         storage = MagicMock()
-        stale_date = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=400))
+        stale_date = us_eastern_date(datetime.now(UTC) - timedelta(days=400))
         storage.get_all_events.return_value = [
             _scheduled_event("STALE", 2024, stale_date, "12", "13", week=1),
             _scheduled_event("EVT#1", 2025, _future(4), "12", "13", week=2),
@@ -176,7 +177,7 @@ class TestListEvents:
         # The grace window should only decide which week is "next", not
         # which of that week's own games get returned.
         storage = MagicMock()
-        stale_in_week_date = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=4))
+        stale_in_week_date = us_eastern_date(datetime.now(UTC) - timedelta(days=4))
         storage.get_all_events.return_value = [
             _scheduled_event("WEDNESDAY", 2026, stale_in_week_date, "12", "13", week=1),
             _scheduled_event("SUNDAY", 2026, _future(0), "1", "2", week=1),

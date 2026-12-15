@@ -14,8 +14,8 @@ Every model is graded against the event's one pre-event snapshot -- for PGA that
 snapshot also holds each round's forecast, made before the first tee.
 """
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 from library.performance import scorecard
 from library.performance.scorecard import AmountSample, ChanceSample, Period

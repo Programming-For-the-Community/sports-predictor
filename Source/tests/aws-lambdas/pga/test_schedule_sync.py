@@ -9,9 +9,8 @@ The pga_schedule_sync module is registered in sys.modules by conftest.py.
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
-
 import pga_schedule_sync
+from botocore.exceptions import ClientError
 
 
 def _calendar_entry(event_id="1", label="Some Championship", start_date="2026-08-20T04:00Z"):

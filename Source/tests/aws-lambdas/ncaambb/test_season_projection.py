@@ -17,13 +17,13 @@ before and after every test here.
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-import pytest
-
-from library.serving import model_loader
 import ncaambb_predict
+import pytest
 import season_projection
 import season_simulation
+
 from library.ml import model_types
+from library.serving import model_loader
 
 
 def _completed_event(event_key, season, home_id, away_id, home_score, away_score, *,

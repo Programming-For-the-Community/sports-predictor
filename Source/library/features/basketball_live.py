@@ -12,7 +12,6 @@ from library.features.box_history import live_paired_history
 from library.features.coach_history import event_coach_id, live_coach_columns
 from library.features.common import TEAM_HISTORY_GAMES
 from library.features.elo import sport_elo_ratings
-from library.features.matchup import live_matchup_columns
 from library.features.live_orchestration import (
     EventNotFoundError,
     home_away_ids,
@@ -20,6 +19,7 @@ from library.features.live_orchestration import (
     team_previous_event_date,
     top_n_by_recent_volume,
 )
+from library.features.matchup import live_matchup_columns
 from library.schema.keys import player_key
 
 LEADER_VOLUME_STATS = {"scoring": "points", "rebounding": "rebounds", "assists": "assists"}

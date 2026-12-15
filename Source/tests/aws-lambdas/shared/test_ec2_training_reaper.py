@@ -8,12 +8,12 @@ involved.
 import json
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 shared_ec2_training_reaper = sys.modules["shared_ec2_training_reaper"]
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 OLD_ENOUGH = NOW - timedelta(minutes=10)
 TOO_RECENT = NOW - timedelta(minutes=1)
 
@@ -122,7 +122,7 @@ class TestIdleTrainingInstances:
         list either, so without this filter it could get reaped by
         mistake."""
         with patch.object(shared_ec2_training_reaper, "ec2") as mock_ec2, \
-             patch.object(shared_ec2_training_reaper, "ecs") as mock_ecs:
+             patch.object(shared_ec2_training_reaper, "ecs"):
             mock_paginate = mock_ec2.get_paginator.return_value.paginate
             mock_paginate.return_value = [_instances_page()]
 
@@ -342,6 +342,6 @@ class TestMaybeScheduleRetry:
             shared_ec2_training_reaper._maybe_schedule_retry(self._context(), "sports-predictor", 0, 15, 3)
 
         expression = mock_scheduler.create_schedule.call_args.kwargs["ScheduleExpression"]
-        fire_at = datetime.strptime(expression.removeprefix("at(").removesuffix(")"), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
-        delta = fire_at - datetime.now(timezone.utc)
+        fire_at = datetime.strptime(expression.removeprefix("at(").removesuffix(")"), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC)
+        delta = fire_at - datetime.now(UTC)
         assert timedelta(minutes=14) < delta < timedelta(minutes=16)

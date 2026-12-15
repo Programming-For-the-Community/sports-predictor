@@ -10,10 +10,10 @@ test_nfl_reads.py -- see test_nfl_reads_list_events.py's own history note.
 """
 from unittest.mock import MagicMock
 
-from library.serving import nfl_reads
-
 from _nfl_reads_test_helpers import completed_event as _completed_event
 from _nfl_reads_test_helpers import prediction_row as _prediction_row
+
+from library.serving import nfl_reads
 
 
 class TestLeadersComparison:

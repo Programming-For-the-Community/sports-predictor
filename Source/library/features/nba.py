@@ -61,8 +61,7 @@ Genuinely different from NFL/NCAAFB, not just renamed:
   feature-engineer something with no real signal" discipline as the
   injury/coach omissions above.
 """
-from library.features import common
-from library.features import nba_teams
+from library.features import common, nba_teams
 from library.features.basketball_extras import basketball_extra_columns
 from library.features.common import DEFAULT_ROLLING_WINDOW
 from library.features.schedule import SiteTable

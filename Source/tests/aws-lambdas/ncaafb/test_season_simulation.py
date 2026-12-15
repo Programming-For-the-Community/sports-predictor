@@ -8,7 +8,6 @@ custom conference setups.
 import random
 
 import pytest
-
 import season_simulation
 
 

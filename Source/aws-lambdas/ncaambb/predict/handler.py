@@ -18,6 +18,7 @@ import os
 
 import event_prediction
 import season_projection
+
 from library.aws import lambda_singletons
 from library.aws.dynamodb_table import DynamoDBTable
 from library.aws.s3_manager import S3Manager

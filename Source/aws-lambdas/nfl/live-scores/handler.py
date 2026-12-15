@@ -13,8 +13,8 @@ import logging
 import os
 
 import boto3
-
 import live_scores
+
 from library.aws import lambda_singletons
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.nfl import NFLClient

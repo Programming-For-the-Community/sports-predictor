@@ -21,13 +21,12 @@ codebase's tests.
 live_scores is registered on sys.path by conftest.py.
 """
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from io import BytesIO
 from unittest.mock import MagicMock
 
-from botocore.exceptions import ClientError
-
 import live_scores
+from botocore.exceptions import ClientError
 
 BUCKET = "test-bucket"
 SPORT = "pga"
@@ -211,7 +210,7 @@ class TestIsActive:
 
 class TestFieldCandidates:
     def test_excludes_an_event_outside_its_tournament_range(self):
-        now = datetime(2026, 8, 19, 12, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 8, 19, 12, 0, tzinfo=UTC)
         storage = MagicMock()
         storage.get_all_events.return_value = [_field_event("1", "2026-08-20", "2026-08-23", "2026-08-20T13:00Z")]
 
@@ -220,7 +219,7 @@ class TestFieldCandidates:
         assert candidates == []
 
     def test_excludes_an_event_more_than_an_hour_before_its_next_tee_time(self):
-        now = datetime(2026, 8, 20, 11, 0, tzinfo=timezone.utc)  # 2h before a 13:00 tee time
+        now = datetime(2026, 8, 20, 11, 0, tzinfo=UTC)  # 2h before a 13:00 tee time
         storage = MagicMock()
         storage.get_all_events.return_value = [_field_event("1", "2026-08-20", "2026-08-23", "2026-08-20T13:00Z")]
 
@@ -229,7 +228,7 @@ class TestFieldCandidates:
         assert candidates == []
 
     def test_includes_an_event_within_an_hour_of_its_next_tee_time(self):
-        now = datetime(2026, 8, 20, 12, 30, tzinfo=timezone.utc)  # 30min before a 13:00 tee time
+        now = datetime(2026, 8, 20, 12, 30, tzinfo=UTC)  # 30min before a 13:00 tee time
         storage = MagicMock()
         storage.get_all_events.return_value = [_field_event("1", "2026-08-20", "2026-08-23", "2026-08-20T13:00Z")]
 
@@ -238,7 +237,7 @@ class TestFieldCandidates:
         assert [e["event_id"] for e in candidates] == ["1"]
 
     def test_includes_an_event_past_its_next_tee_time(self):
-        now = datetime(2026, 8, 20, 15, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 8, 20, 15, 0, tzinfo=UTC)
         storage = MagicMock()
         storage.get_all_events.return_value = [_field_event("1", "2026-08-20", "2026-08-23", "2026-08-20T13:00Z")]
 
@@ -247,7 +246,7 @@ class TestFieldCandidates:
         assert [e["event_id"] for e in candidates] == ["1"]
 
     def test_includes_an_event_with_no_known_tee_time_yet_within_range(self):
-        now = datetime(2026, 8, 20, 1, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 8, 20, 1, 0, tzinfo=UTC)
         storage = MagicMock()
         storage.get_all_events.return_value = [_field_event("1", "2026-08-20", "2026-08-23", None)]
 
@@ -256,7 +255,7 @@ class TestFieldCandidates:
         assert [e["event_id"] for e in candidates] == ["1"]
 
     def test_includes_an_event_within_the_end_buffer_tail_even_outside_the_window(self):
-        now = datetime(2026, 8, 20, 23, 59, tzinfo=timezone.utc)
+        now = datetime(2026, 8, 20, 23, 59, tzinfo=UTC)
         storage = MagicMock()
         storage.get_all_events.return_value = [_field_event("1", "2026-08-20", "2026-08-20", "2026-08-20T13:00Z")]
         last_active_at = {"1": (now - timedelta(minutes=30)).isoformat()}
@@ -266,7 +265,7 @@ class TestFieldCandidates:
         assert [e["event_id"] for e in candidates] == ["1"]
 
     def test_ignores_match_play_and_cup_rows(self):
-        now = datetime(2026, 9, 24, 17, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 24, 17, 0, tzinfo=UTC)
         storage = MagicMock()
         storage.get_all_events.return_value = [
             _match_row("t-match-10951", "t", "2026-09-24", "2026-09-27", "2026-09-24T17:05Z"),
@@ -280,7 +279,7 @@ class TestFieldCandidates:
 
 class TestMatchCupTournamentIds:
     def test_excludes_a_tournament_more_than_an_hour_before_its_earliest_match_time(self):
-        now = datetime(2026, 9, 24, 15, 0, tzinfo=timezone.utc)  # 2h before 17:05
+        now = datetime(2026, 9, 24, 15, 0, tzinfo=UTC)  # 2h before 17:05
         storage = MagicMock()
         storage.get_all_events.return_value = [
             _match_row("t-match-10951", "t", "2026-09-24", "2026-09-27", "2026-09-24T17:05Z"),
@@ -290,7 +289,7 @@ class TestMatchCupTournamentIds:
         assert live_scores._match_cup_tournament_ids(storage, SPORT, now, {}) == []
 
     def test_includes_a_tournament_within_an_hour_of_any_of_its_matches(self):
-        now = datetime(2026, 9, 24, 16, 30, tzinfo=timezone.utc)  # 35min before 17:05
+        now = datetime(2026, 9, 24, 16, 30, tzinfo=UTC)  # 35min before 17:05
         storage = MagicMock()
         storage.get_all_events.return_value = [
             _match_row("t-match-10951", "t", "2026-09-24", "2026-09-27", "2026-09-24T17:05Z"),
@@ -301,7 +300,7 @@ class TestMatchCupTournamentIds:
         assert live_scores._match_cup_tournament_ids(storage, SPORT, now, {}) == ["t"]
 
     def test_dedups_multiple_match_rows_sharing_one_parent_into_one_tournament_id(self):
-        now = datetime(2026, 9, 24, 17, 10, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 24, 17, 10, tzinfo=UTC)
         storage = MagicMock()
         storage.get_all_events.return_value = [
             _match_row("t-match-10951", "t", "2026-09-24", "2026-09-27", "2026-09-24T17:05Z"),
@@ -313,7 +312,7 @@ class TestMatchCupTournamentIds:
         assert live_scores._match_cup_tournament_ids(storage, SPORT, now, {}) == ["t"]
 
     def test_falls_back_to_tournament_range_when_no_match_time_is_known_yet(self):
-        now = datetime(2026, 9, 24, 8, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 24, 8, 0, tzinfo=UTC)
         storage = MagicMock()
         storage.get_all_events.return_value = [
             _match_row("t-match-10951", "t", "2026-09-24", "2026-09-27", None),
@@ -322,7 +321,7 @@ class TestMatchCupTournamentIds:
         assert live_scores._match_cup_tournament_ids(storage, SPORT, now, {}) == ["t"]
 
     def test_includes_a_tournament_within_the_end_buffer_tail_even_outside_the_window(self):
-        now = datetime(2026, 9, 24, 22, 0, tzinfo=timezone.utc)  # well past any match time
+        now = datetime(2026, 9, 24, 22, 0, tzinfo=UTC)  # well past any match time
         storage = MagicMock()
         storage.get_all_events.return_value = [
             _match_row("t-match-10951", "t", "2026-09-24", "2026-09-27", "2026-09-24T17:05Z"),
@@ -333,7 +332,7 @@ class TestMatchCupTournamentIds:
         assert live_scores._match_cup_tournament_ids(storage, SPORT, now, last_active_at) == ["t"]
 
     def test_excludes_a_tournament_more_than_an_hour_past_last_active(self):
-        now = datetime(2026, 9, 25, 5, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 9, 25, 5, 0, tzinfo=UTC)
         storage = MagicMock()
         storage.get_all_events.return_value = [
             _match_row("t-match-10951", "t", "2026-09-24", "2026-09-24", "2026-09-24T17:05Z"),
@@ -350,13 +349,13 @@ class TestRefresh:
     module docstring."""
 
     def _current_field_event(self, event_id: str) -> dict:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         today = now.date().isoformat()
         next_tee_time = (now - timedelta(minutes=30)).isoformat()
         return _field_event(event_id, today, today, next_tee_time)
 
     def _current_match_row(self, event_id: str, tournament_id: str) -> dict:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         today = now.date().isoformat()
         match_time = (now - timedelta(minutes=30)).isoformat()
         return _match_row(event_id, tournament_id, today, today, match_time)
@@ -560,7 +559,7 @@ class TestRefresh:
             "events": [_espn_event("1", competitors=[_competitor("10", "STATUS_FINISH")], completed=True)],
         }
         s3 = _make_s3()
-        prior_active_at = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        prior_active_at = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
             "fetched_at": prior_active_at,
             "events": {"1": {"event_type": "field", "status": "scheduled", "tournament_name": "BMW Championship", "participants": {}, "last_active_at": prior_active_at}},
@@ -581,7 +580,7 @@ class TestGetLiveScores:
     def test_returns_cached_events_when_fresh(self):
         s3 = _make_s3()
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(UTC).isoformat(),
             "events": {"1": {"event_type": "field", "status": "scheduled", "tournament_name": "BMW Championship", "participants": {}}},
         }).encode("utf-8")
 
@@ -591,7 +590,7 @@ class TestGetLiveScores:
 
     def test_returns_empty_when_the_cache_is_stale(self):
         s3 = _make_s3()
-        stale_fetch = datetime.now(timezone.utc) - live_scores.STALE_AFTER - timedelta(minutes=1)
+        stale_fetch = datetime.now(UTC) - live_scores.STALE_AFTER - timedelta(minutes=1)
         s3._store[live_scores.LIVE_SCORES_CACHE_KEY] = json.dumps({
             "fetched_at": stale_fetch.isoformat(),
             "events": {"1": {"event_type": "field", "status": "scheduled", "tournament_name": "BMW Championship", "participants": {}}},

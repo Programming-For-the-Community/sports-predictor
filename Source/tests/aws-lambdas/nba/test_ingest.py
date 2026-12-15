@@ -12,9 +12,8 @@ import json
 from datetime import date
 from unittest.mock import MagicMock, call, patch
 
-from botocore.exceptions import ClientError
-
 import nba_ingest
+from botocore.exceptions import ClientError
 
 
 def _teams_response(team_ids=("1", "2")):

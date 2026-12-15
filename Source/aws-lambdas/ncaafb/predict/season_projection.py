@@ -12,14 +12,14 @@ logic with a ranking-model-backed score_teams callable
 """
 import logging
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import event_prediction
 import season_simulation
+
 from library.features.elo import sport_elo_ratings
-from library.serving import bracket_projection
+from library.serving import bracket_projection, model_loader, season_projection_common
 from library.serving.bracket_simulation import BracketSimulation, RealPostseason, elo_rules, seeded_rounds
-from library.serving import model_loader, season_projection_common
 from library.serving.common import enrich_bracket_team_names, enrich_team_standings
 from library.serving.ncaafb_reads import _actual_result, _home_and_away
 from library.storage.feature_storage import FeatureStorage
@@ -384,7 +384,7 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
         "season": season_inputs["current_season"],
         "standings": standings,
         "bracket": bracket,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 

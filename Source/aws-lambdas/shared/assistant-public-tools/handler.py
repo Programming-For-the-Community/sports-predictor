@@ -15,7 +15,7 @@ live-score cache each sport's live-scores Lambda keeps in the raw bucket.
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import boto3
 from botocore.config import Config
@@ -57,7 +57,7 @@ def _read_live(sport: str) -> dict | None:
     except ClientError:
         return None
     fetched = datetime.fromisoformat(cache.get("fetched_at", "1970-01-01T00:00:00+00:00"))
-    return cache if (datetime.now(timezone.utc) - fetched).total_seconds() <= LIVE_STALE_SECONDS else None
+    return cache if (datetime.now(UTC) - fetched).total_seconds() <= LIVE_STALE_SECONDS else None
 
 
 def lambda_handler(event, context):

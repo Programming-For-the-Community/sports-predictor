@@ -22,11 +22,10 @@ Callers own their own storage/s3/predictions_table objects and Lambda-
 lifecycle concerns.
 """
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from boto3.dynamodb.conditions import Key
 
-from library.serving.prediction_snapshots import event_prediction_rows
 from library.features.ncaafb import is_bowl_game, is_playoff_game
 from library.parsing import us_eastern_date
 from library.serving import common
@@ -41,6 +40,7 @@ from library.serving.common import (
     scheduled_prediction_reader,
     write_completed_snapshot,
 )
+from library.serving.prediction_snapshots import event_prediction_rows
 
 _home_and_away = common._home_and_away
 _actual_result = common._actual_result
@@ -125,7 +125,7 @@ def _next_week_events(scheduled: list[dict]) -> list[dict]:
     # midnight, which for a 6pm+ Eastern kickoff is while it's still being
     # played. Deriving "today" the same Eastern way keeps both sides on
     # the same calendar.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cutoff = us_eastern_date(now - timedelta(days=_STALE_SCHEDULED_GRACE_DAYS))
     plausible = [e for e in scheduled if e.get("event_date", "") >= cutoff]
     if not plausible:
@@ -166,7 +166,7 @@ def _round_label(event: dict) -> str | None:
         label = "CFP"
     elif is_bowl_game(event):
         label = "Bowl"
-    
+
     return label
 
 

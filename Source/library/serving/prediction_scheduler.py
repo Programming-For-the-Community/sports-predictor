@@ -51,9 +51,9 @@ within that lead, the predict Lambda is invoked with RoundSnapshotPrediction
 for the next round nobody has begun, and freezes a fresh compute under that
 round's own label. The round's snapshot existing ends the attempts.
 """
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Callable
 
 from boto3.dynamodb.conditions import Attr, Key
 

@@ -3,13 +3,13 @@ Sport-agnostic serving helpers shared across sports' *_reads.py modules.
 """
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from boto3.dynamodb.conditions import Key
 
+from library.parsing import us_eastern_date
 from library.serving.live_window import POLL_SAFETY_CAP_AFTER_KICKOFF, parse_kickoff
 from library.serving.prediction_snapshots import event_prediction_rows
-from library.parsing import us_eastern_date
 from library.storage import event_list_snapshot, prediction_cache
 from library.storage.model_artifacts import current_version_key, model_artifact_key
 from library.storage.model_performance import model_performance_key
@@ -474,7 +474,7 @@ def _next_day_events(scheduled: list[dict]) -> list[dict]:
     # "today" the same Eastern way keeps both sides on the same calendar.
     # A game still in progress from before midnight stays listed alongside
     # the new day's slate -- see is_current_or_upcoming.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     today = us_eastern_date(now)
     current = [e for e in scheduled if is_current_or_upcoming(e, now)]
     still_live = [e for e in current if e.get("event_date", "") < today]

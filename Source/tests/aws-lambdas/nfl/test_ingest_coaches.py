@@ -14,7 +14,6 @@ from datetime import date
 from unittest.mock import patch
 
 import nfl_ingest
-
 from _ingest_test_helpers import completed_event, make_client, make_core_client, make_s3, scoreboard
 
 

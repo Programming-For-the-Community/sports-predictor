@@ -8,7 +8,6 @@ directly with small custom setups, not only through simulate_season.
 import random
 
 import pytest
-
 import season_simulation
 
 

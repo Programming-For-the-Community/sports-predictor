@@ -12,11 +12,9 @@ module level by the handler).
 from datetime import date
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
-
 import nfl_ingest
-
 from _ingest_test_helpers import teams_response
+from botocore.exceptions import ClientError
 
 
 class TestMostRecentSunday:

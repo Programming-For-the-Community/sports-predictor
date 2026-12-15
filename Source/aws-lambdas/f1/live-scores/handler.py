@@ -15,11 +15,11 @@ every other F1 Lambda is Jolpica-sourced.
 """
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import boto3
-
 import live_scores
+
 from library.aws import lambda_singletons
 from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.f1_espn import F1EspnClient
@@ -44,7 +44,7 @@ def _get_storage() -> FeatureStorage:
 def _current_season() -> tuple[int]:
     # F1 seasons run within a single calendar year (unlike NBA/NHL), so
     # "current year" is always the right season to poll.
-    return (datetime.now(timezone.utc).year,)
+    return (datetime.now(UTC).year,)
 
 
 lambda_handler = make_lambda_handler(

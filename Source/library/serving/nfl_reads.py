@@ -24,11 +24,10 @@ lifecycle concerns (lazy singletons, env var lookups); this module is
 pure request-shaping logic.
 """
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from boto3.dynamodb.conditions import Key
 
-from library.serving.prediction_snapshots import event_prediction_rows
 from library.features.nfl_teams import is_real_franchise_matchup
 from library.parsing import us_eastern_date
 from library.serving import common
@@ -43,6 +42,7 @@ from library.serving.common import (
     scheduled_prediction_reader,
     write_completed_snapshot,
 )
+from library.serving.prediction_snapshots import event_prediction_rows
 
 _home_and_away = common._home_and_away
 _actual_result = common._actual_result
@@ -96,7 +96,7 @@ def _next_week_events(scheduled: list[dict]) -> list[dict]:
     # (see library/parsing.py's us_eastern_date), not a UTC date --
     # deriving the cutoff the same Eastern way keeps it on the same
     # calendar as the event_date values it's compared against.
-    cutoff = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=_STALE_SCHEDULED_GRACE_DAYS))
+    cutoff = us_eastern_date(datetime.now(UTC) - timedelta(days=_STALE_SCHEDULED_GRACE_DAYS))
     plausible = [e for e in scheduled if e.get("event_date", "") >= cutoff]
     if not plausible:
         return []

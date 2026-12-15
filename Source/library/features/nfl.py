@@ -15,9 +15,6 @@ the event-level features below.
 import logging
 
 from library.features import coach_history, football, schedule
-from library.features.football_box import football_box_columns
-from library.features.team_context import context_columns
-from library.normalize.pregame import pregame_injuries
 from library.features.common import (
     DEFAULT_ROLLING_WINDOW,
     _identify_leader,
@@ -34,6 +31,7 @@ from library.features.common import (
     rolling_team_scoring_averages,
     team_scoring_columns,
 )
+from library.features.football_box import football_box_columns
 from library.features.nfl_teams import (
     INTERNATIONAL_VENUES,
     TEAM_COORDINATES,
@@ -42,6 +40,8 @@ from library.features.nfl_teams import (
     is_international_game,
     travel_distances_km,
 )
+from library.features.team_context import context_columns
+from library.normalize.pregame import pregame_injuries
 
 logger = logging.getLogger(__name__)
 

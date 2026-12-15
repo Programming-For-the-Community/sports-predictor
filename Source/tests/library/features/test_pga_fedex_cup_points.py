@@ -3,8 +3,8 @@ Unit tests for library.features.pga_fedex_cup_points -- tier resolution
 and the points-per-position table, including real PGA Tour tie-splitting.
 """
 from library.features.pga_fedex_cup_points import (
-    FEDEX_CUP_POINTS_BY_TIER,
     EVENT_TIER_OVERRIDES,
+    FEDEX_CUP_POINTS_BY_TIER,
     points_for_field,
     tier_for_event,
 )

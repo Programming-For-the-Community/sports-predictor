@@ -33,18 +33,18 @@ sport's bracket (library.serving.bracket_simulation).
 import logging
 import re
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 
 import event_prediction
 import season_simulation
+
 from library.features.elo import sport_elo_ratings
 from library.http.ncaambb_core import ap_poll_to_rank_by_team
-from library.serving import bracket_projection
+from library.serving import bracket_projection, model_loader, season_projection_common
 from library.serving.bracket_simulation import BracketSimulation, RealPostseason, elo_rules
-from library.serving.ncaambb_tournaments import FIRST_FOUR, conference_tree, march_madness_field, march_madness_round
-from library.serving import model_loader, season_projection_common
 from library.serving.common import enrich_bracket_team_names, enrich_team_standings
 from library.serving.ncaambb_reads import _home_and_away
+from library.serving.ncaambb_tournaments import FIRST_FOUR, conference_tree, march_madness_field, march_madness_round
 from library.storage.feature_storage import FeatureStorage
 from library.storage.season_projections import season_projection_key
 
@@ -140,7 +140,7 @@ def _current_season_events(storage: FeatureStorage) -> tuple[list[dict], list[di
     # the upcoming season (0 real games yet, a live Monte Carlo projection
     # off the model's own priors + whatever of the new season is already
     # scheduled) rather than freezing on the season that already finished.
-    current_season = _current_ncaambb_season(datetime.now(timezone.utc).date())
+    current_season = _current_ncaambb_season(datetime.now(UTC).date())
     scheduled = [e for e in scheduled if e.get("season") == current_season]
     completed = [e for e in all_completed if e.get("season") == current_season]
     return scheduled, all_completed, completed, current_season
@@ -664,7 +664,7 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table, raw_
         "standings": standings,
         "conference_brackets": conference_brackets,
         "march_madness_bracket": march_madness_bracket,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 

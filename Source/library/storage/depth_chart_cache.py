@@ -6,7 +6,7 @@ handler.py so events from either path carry a real depth chart.
 """
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
 
@@ -115,7 +115,7 @@ def get_cached_depth_chart(
         response = s3.get_object(Bucket=bucket, Key=key, ExpectedBucketOwner=get_account_id())
         cached = json.loads(response["Body"].read())
         fetched_at = datetime.fromisoformat(cached["fetched_at"])
-        if datetime.now(timezone.utc) - fetched_at < timedelta(days=ttl_days):
+        if datetime.now(UTC) - fetched_at < timedelta(days=ttl_days):
             return cached["data"]
     except (ClientError, json.JSONDecodeError, KeyError):
         pass  # cache miss or malformed entry -- fetch fresh below
@@ -123,7 +123,7 @@ def get_cached_depth_chart(
     data = filter_depth_chart(nfl_client.get_depth_chart(team_id))
     s3.put_object(
         Bucket=bucket, Key=key,
-        Body=json.dumps({"fetched_at": datetime.now(timezone.utc).isoformat(), "data": data}),
+        Body=json.dumps({"fetched_at": datetime.now(UTC).isoformat(), "data": data}),
         ContentType="application/json",
         ExpectedBucketOwner=get_account_id(),
     )

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import season_projection
 import season_simulation
+
 from library.ml import model_types
 
 _NO_SIDES = {"event_key": "X", "event_id": "X", "season": 2025, "is_playoff_game": True, "status": "completed", "participants": []}

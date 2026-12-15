@@ -7,7 +7,6 @@ head-to-head rolling helpers.
 import pytest
 
 from library.features.pga import (
-    field_results,
     SEASON_STAT_CATEGORIES,
     build_cup_event_features,
     build_cutline_event_features,
@@ -15,6 +14,7 @@ from library.features.pga import (
     build_match_event_features,
     build_round_event_features,
     course_scoring_average,
+    field_results,
     in_tournament_progress_features,
     rolling_golfer_averages,
     rolling_round_averages,

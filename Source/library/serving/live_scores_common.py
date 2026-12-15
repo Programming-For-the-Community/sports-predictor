@@ -22,7 +22,7 @@ into one shared callable.
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from botocore.exceptions import ClientError
 
@@ -191,7 +191,7 @@ def refresh(
     "completed" state was being overwritten out of the cache on the very
     next tick, ~60s after the game actually ended, and the event reverted
     to looking unplayed."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     previous = get_cache(s3, bucket, cache_key) or {}
     previous_events = previous.get("events", {})
@@ -305,7 +305,7 @@ def get_live_scores(s3, bucket: str, cache_key: str) -> dict:
         return {"events": {}}
 
     fetched_at = datetime.fromisoformat(cache["fetched_at"])
-    if datetime.now(timezone.utc) - fetched_at > STALE_AFTER:
+    if datetime.now(UTC) - fetched_at > STALE_AFTER:
         logger.warning("Live-scores cache is stale (fetched_at=%s) -- serving empty", cache["fetched_at"])
         return {"events": {}}
 

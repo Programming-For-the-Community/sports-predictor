@@ -42,16 +42,14 @@ from library.features.box_history import live_paired_history
 from library.features.coach_history import live_coach_columns
 from library.features.common import TEAM_HISTORY_GAMES
 from library.features.elo import sport_elo_ratings
-from library.features.matchup import live_matchup_columns
-from library.features.ncaafb_coach_assignment import coach_resolver
-from library.features.live_orchestration import EventNotFoundError, MalformedEventError, box_score_candidate_ids
+from library.features.live_orchestration import EventNotFoundError, MalformedEventError, box_score_candidate_ids, is_roster_entry_fresh
 from library.features.live_orchestration import home_away_ids as _home_away_ids
-from library.features.live_orchestration import is_roster_entry_fresh
 from library.features.live_orchestration import live_elo_ratings as _live_elo_ratings
 from library.features.live_orchestration import recent_volume as _recent_volume
 from library.features.live_orchestration import team_player_games_for_event as _team_player_games_for_event
 from library.features.live_orchestration import team_previous_event_date as _team_previous_event_date
 from library.features.live_orchestration import top_n_by_recent_volume as _top_n_by_recent_volume
+from library.features.matchup import live_matchup_columns
 from library.features.ncaafb import (
     build_event_features,
     build_player_features,
@@ -59,6 +57,7 @@ from library.features.ncaafb import (
     identify_lead_rusher,
     identify_starting_qb,
 )
+from library.features.ncaafb_coach_assignment import coach_resolver
 from library.schema.keys import player_key
 from library.storage import cfbd_supplements
 from library.storage.ncaafb_coach_cache import load_cached_season_coaches

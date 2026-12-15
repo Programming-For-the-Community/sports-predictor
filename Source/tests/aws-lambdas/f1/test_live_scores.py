@@ -5,12 +5,11 @@ module (Jolpica-sourced). Covers the two cross-provider joins (driver by
 normalized name, event by calendar date) plus the refresh/caching logic.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
-from botocore.exceptions import ClientError
-
 import live_scores
+from botocore.exceptions import ClientError
 
 _NO_CACHE_YET = ClientError({"Error": {"Code": "NoSuchKey", "Message": "Not Found"}}, "GetObject")
 
@@ -106,7 +105,7 @@ class TestRaceNear:
         storage = MagicMock()
         storage.get_all_events.return_value = [_field_event("2026-23", "2026-12-06", [], status="scheduled")]
 
-        assert live_scores._race_near(storage, "f1", datetime(2026, 12, 6, 13, tzinfo=timezone.utc)) is True
+        assert live_scores._race_near(storage, "f1", datetime(2026, 12, 6, 13, tzinfo=UTC)) is True
         storage.get_all_events.assert_called_once_with(
             "f1", status="scheduled", since_date="2026-11-29", until_date="2026-12-07",
         )
@@ -350,7 +349,7 @@ class TestGetLiveScores:
         assert live_scores.get_live_scores(s3, "bucket") == {"events": {}}
 
     def test_fresh_cache_returns_its_events(self):
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         s3 = MagicMock()
         s3.get_object.return_value = {
             "Body": MagicMock(read=lambda: json.dumps({"fetched_at": now, "events": {"2026-2": {"state": "in"}}}).encode()),
@@ -358,7 +357,7 @@ class TestGetLiveScores:
         assert live_scores.get_live_scores(s3, "bucket") == {"events": {"2026-2": {"state": "in"}}}
 
     def test_stale_cache_returns_empty_events(self):
-        old = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        old = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
         s3 = MagicMock()
         s3.get_object.return_value = {
             "Body": MagicMock(read=lambda: json.dumps({"fetched_at": old, "events": {"2026-2": {"state": "in"}}}).encode()),

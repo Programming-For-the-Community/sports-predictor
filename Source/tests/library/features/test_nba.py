@@ -9,10 +9,9 @@ re-exports from library.features.common) have their own dedicated tests
 in test_common_basketball.py now, not duplicated here.
 """
 import pytest
+from _nba_test_helpers import event as _event
 
 from library.features.nba import build_event_features, build_player_features
-
-from _nba_test_helpers import event as _event
 
 
 class TestBuildEventFeaturesCore:

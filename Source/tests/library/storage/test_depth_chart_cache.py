@@ -6,7 +6,7 @@ client and bucket as explicit arguments rather than holding its own, so
 these tests pass a mock directly instead of patching module-level state.
 """
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
 from unittest.mock import MagicMock
 
@@ -156,7 +156,7 @@ class TestGetCachedDepthChart:
 
     def test_fresh_cache_hit_does_not_call_the_client(self):
         mock_s3 = _make_s3()
-        fresh = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        fresh = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         _prime_cache(mock_s3, "nfl/cache/depth-charts/12.json", {"qb": "cached"}, fetched_at=fresh)
         nfl_client = MagicMock()
 
@@ -167,7 +167,7 @@ class TestGetCachedDepthChart:
 
     def test_stale_cache_refetches(self):
         mock_s3 = _make_s3()
-        stale = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+        stale = (datetime.now(UTC) - timedelta(days=10)).isoformat()
         _prime_cache(mock_s3, "nfl/cache/depth-charts/12.json", {"qb": "stale"}, fetched_at=stale)
         nfl_client = MagicMock()
         nfl_client.get_depth_chart.return_value = _raw_depth_chart({})

@@ -4,11 +4,12 @@ and their supporting comparison/round-label helpers. NOT a port of
 test_nfl_reads_*.py's file split -- consolidated here since ncaafb_reads
 is a smaller module. storage/predictions_table/s3 are MagicMocks.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 from library.parsing import us_eastern_date
 from library.serving import common, ncaafb_reads
+
 
 # "scheduled" event_dates are relative to today, not hardcoded -- list_events'
 # soonest-upcoming-week scoping ignores anything more than a few days in the
@@ -21,7 +22,7 @@ from library.serving import common, ncaafb_reads
 # (any time after ~8pm Eastern) and would make a "yesterday" fixture
 # collide with what list_events considers "today" during that window.
 def _future(days: int) -> str:
-    return us_eastern_date(datetime.now(timezone.utc) + timedelta(days=days))
+    return us_eastern_date(datetime.now(UTC) + timedelta(days=days))
 
 
 def _event(event_key, event_date, home_id, away_id, status="scheduled", season=2025, season_type="regular", week=5,
@@ -86,7 +87,7 @@ class TestListEvents:
     def test_a_stale_never_played_scheduled_event_does_not_mask_a_real_upcoming_week(self):
         storage = MagicMock()
         predictions_table = MagicMock()
-        stale_date = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=400))
+        stale_date = us_eastern_date(datetime.now(UTC) - timedelta(days=400))
         storage.get_all_events.return_value = [
             _event("stale", stale_date, "61", "52", week=1, season=2024),
             _event("e2", _future(4), "61", "70", week=5),
@@ -104,7 +105,7 @@ class TestListEvents:
         # the final result while e2 (same week, future-dated) stays.
         storage = MagicMock()
         predictions_table = MagicMock()
-        yesterday = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=1))
+        yesterday = us_eastern_date(datetime.now(UTC) - timedelta(days=1))
         storage.get_all_events.return_value = [
             _event("e1", yesterday, "61", "52", week=5),
             _event("e2", _future(2), "61", "70", week=5),
@@ -116,7 +117,7 @@ class TestListEvents:
 
     def test_scheduled_is_empty_when_only_past_dated_events_remain(self):
         storage = MagicMock()
-        yesterday = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=1))
+        yesterday = us_eastern_date(datetime.now(UTC) - timedelta(days=1))
         storage.get_all_events.return_value = [_event("e1", yesterday, "61", "52", week=5)]
 
         result = ncaafb_reads.list_events(storage, MagicMock(), "ncaafb", "scheduled")
@@ -137,7 +138,7 @@ class TestListEvents:
         # and jumped to next week's games, losing the live feed.
         storage = MagicMock()
         predictions_table = MagicMock()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         yesterday = us_eastern_date(now - timedelta(days=1))
         late_game = _event("late", yesterday, "61", "52", week=5)
         late_game["kickoff_time"] = (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -162,7 +163,7 @@ class TestListEvents:
         # returning nothing at all.
         storage = MagicMock()
         predictions_table = MagicMock()
-        yesterday = us_eastern_date(datetime.now(timezone.utc) - timedelta(days=1))
+        yesterday = us_eastern_date(datetime.now(UTC) - timedelta(days=1))
         storage.get_all_events.return_value = [
             _event("stale1", yesterday, "61", "52", week=5),
             _event("stale2", yesterday, "80", "90", week=5),

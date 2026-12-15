@@ -85,7 +85,7 @@ class TestConditionalPutItem:
 
         try:
             table.put_item({"entity_id": "12"}, condition_expression=object())
-            assert False, "expected ClientError to propagate"
+            raise AssertionError("expected ClientError to propagate")
         except ClientError:
             pass
 
@@ -254,7 +254,7 @@ class TestBatchGetItems:
         with patch("library.aws.dynamodb_table.time.sleep") as mock_sleep:
             try:
                 table.batch_get_items([{"entity_id": "LAC"}])
-                assert False, "expected RuntimeError once retries are exhausted"
+                raise AssertionError("expected RuntimeError once retries are exhausted")
             except RuntimeError:
                 pass
 
@@ -271,7 +271,7 @@ class TestBatchGetItems:
         with patch("library.aws.dynamodb_table.time.sleep"):
             try:
                 table.batch_get_items([{"entity_id": "LAC"}])
-                assert False, "expected RuntimeError once retries are exhausted"
+                raise AssertionError("expected RuntimeError once retries are exhausted")
             except RuntimeError as exc:
                 assert "test-table" in str(exc)
                 assert "5 retries" in str(exc)
