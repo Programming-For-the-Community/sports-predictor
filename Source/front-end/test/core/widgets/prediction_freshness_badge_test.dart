@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:front_end/core/widgets/prediction_freshness_badge.dart';
+import 'package:front_end/core/widgets/prediction_retry_backoff.dart';
 
 void main() {
   group('PredictionFreshnessBadge', () {
+    setUp(resetPredictionRetries);
+
     Widget wrap({
       required bool stale,
       int? retryAfterSeconds,
@@ -55,7 +58,7 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('retries with the sport/eventId once retryAfterSeconds elapses', (tester) async {
+    testWidgets('retries with the sport/eventId once retryAfterSeconds (plus jitter) elapses', (tester) async {
       var calls = 0;
       String? capturedSport;
       String? capturedEventId;
@@ -72,7 +75,8 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(calls, 0);
 
-      await tester.pump(const Duration(seconds: 2));
+      // Max delay is base + 40% (3000 + 1200ms).
+      await tester.pump(const Duration(milliseconds: 2300));
       expect(calls, 1);
       expect(capturedSport, 'nfl');
       expect(capturedEventId, '1');
@@ -85,7 +89,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 4999));
       expect(calls, 0);
 
-      await tester.pump(const Duration(milliseconds: 2));
+      await tester.pump(const Duration(milliseconds: 2002));
       expect(calls, 1);
     });
 

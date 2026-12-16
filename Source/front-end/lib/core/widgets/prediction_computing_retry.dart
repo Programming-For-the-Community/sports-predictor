@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import 'prediction_retry_backoff.dart';
 
 /// Shown in place of a prediction while predict-read's cache is cold (see
 /// PredictionComputingException) -- the compute was already triggered
@@ -18,6 +18,8 @@ import '../theme/app_text_styles.dart';
 /// single miss only ever starts one background compute server-side, so
 /// repeated retries here are just re-reading the same in-progress cache
 /// entry until it resolves.
+///
+/// Retries back off per game (prediction_retry_backoff.dart).
 ///
 /// Shared across all 6 sports -- invalidatePrediction is the one thing
 /// that varies, same reasoning as prediction_freshness_badge.dart's own.
@@ -46,7 +48,6 @@ class PredictionComputingRetry extends ConsumerStatefulWidget {
 
 class _PredictionComputingRetryState extends ConsumerState<PredictionComputingRetry> {
   Timer? _retryTimer;
-  final Random _random = Random();
 
   @override
   void initState() {
@@ -60,17 +61,11 @@ class _PredictionComputingRetryState extends ConsumerState<PredictionComputingRe
     _scheduleRetry();
   }
 
-  // +0-40% jitter on top of the server's own retryAfterSeconds -- every
-  // card on a page whose caches went stale/missing at the same moment
-  // otherwise gets the exact same delay and re-requests in the same tick,
-  // over and over. Jitter spreads retries out instead of a synchronized
-  // burst.
   void _scheduleRetry() {
     _retryTimer?.cancel();
-    final baseMs = widget.retryAfterSeconds * 1000;
-    final jitteredMs = baseMs + _random.nextInt((baseMs * 0.4).round() + 1);
-    _retryTimer = Timer(Duration(milliseconds: jitteredMs), () {
+    _retryTimer = Timer(predictionRetryDelay(widget.sport, widget.eventId, widget.retryAfterSeconds), () {
       if (!mounted) return;
+      countPredictionRetry(widget.sport, widget.eventId);
       widget.invalidatePrediction(ref, widget.sport, widget.eventId);
     });
   }

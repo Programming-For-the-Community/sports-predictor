@@ -228,6 +228,16 @@ def test_endpoints_and_source_filter(traffic_s3):
     assert result["endpoints"][0]["kind"] == "probe"
 
 
+def test_endpoints_split_rate_limited_app_traffic_from_blocks_and_give_each_day(traffic_s3):
+    result = admin_tools.run("get_denied_endpoints", {"start_date": "2026-11-04"}, admin_tools.AdminContext(s3=traffic_s3, settings=SETTINGS))
+    by_path = {e["path"]: e for e in result["endpoints"]}
+
+    assert result["total_throttled"] == 7
+    assert by_path["/nba/season"]["throttled"] == 7
+    assert by_path["/.env"]["throttled"] == 0
+    assert by_path["/.env"]["by_day"] == {"2026-11-05": 50, "2026-11-06": 60}
+
+
 def test_long_trends_are_daily(traffic_s3):
     result = admin_tools.run("get_denied_trend", {"start_date": "2026-10-01"}, admin_tools.AdminContext(s3=traffic_s3, settings=SETTINGS))
     assert result["granularity"] == "day"

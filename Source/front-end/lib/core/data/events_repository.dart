@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../api/api_routes.dart';
+import '../api/request_gate.dart';
 import '../models/event.dart';
 import '../models/event_status.dart';
 import '../models/prediction.dart';
@@ -37,7 +38,8 @@ class EventsRepository {
       parseEvents(await fetchEvents(sport, status: status));
 
   Future<EventPrediction> getEventPrediction(String sport, String eventId) async {
-    final response = await _api.get(ApiRoutes.eventPrediction(sport, eventId)) as Map<String, dynamic>;
+    final response =
+        await predictionRequestGate.run(() => _api.get(ApiRoutes.eventPrediction(sport, eventId))) as Map<String, dynamic>;
     // ApiClient._decode treats 202 the same as any other 2xx -- the
     // "computing" shape is the only way to tell the two apart, since the
     // HTTP status code itself isn't threaded through this far.

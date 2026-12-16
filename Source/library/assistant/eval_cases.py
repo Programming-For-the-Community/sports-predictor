@@ -168,6 +168,8 @@ _ADMIN = [
     _case("failures-today", "admin", "Are there a bunch of failures today?", tools_any=["get_lambda_health", "get_lambda_errors", "get_alarms"],
           not_match=[OUT_OF_LOOKUPS]),
     _case("lambda-why", "admin", "Why has the NBA ingest Lambda been failing this week?", tools_any=["get_lambda_errors"]),
+    _case("attacks-not-throttles", "admin", "What have been the recent attacks against our site, and were any real users blocked?",
+          tools_any=["get_denied_endpoints"], match=[r"(?i)rate.?limit|throttl|429"]),
     _case("alarms-now", "admin", "Is anything alarming right now?", tools_any=["get_alarms"]),
     _case("alarms-week", "admin", "Which alarms fired most in the last 7 days?", tools_any=["get_alarms"]),
     _case("assistant-speed", "admin", "How fast is the public assistant answering, and how often are answers sent back or replaced?",

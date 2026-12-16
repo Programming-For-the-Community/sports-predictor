@@ -133,3 +133,24 @@ def test_preferences_come_from_every_agents_memory_once_each():
 def test_the_turn_log_carries_the_metrics_as_fields():
     line = json.loads(turn_log.record("public", "u", "s", {"message": "q"}, {"type": "answer", "text": "a", "metrics": {"seconds": 2.5, "lookups": 1}}))
     assert line["seconds"] == 2.5 and line["lookups"] == 1
+
+
+def test_a_question_about_a_sport_the_earlier_results_lack_gets_no_carried_data():
+    carried = [{"tool": "find_predictions", "input": {}, "output": json.dumps({"predictions": [{"sport": "ncaambb", "confidence_pct": 83}]})}]
+    assert agent_core.covering(carried, "Top 5 NBA predictions today?", ["nba", "ncaambb"]) == []
+    assert agent_core.covering(carried, "Only the NCAAMBB ones", ["nba", "ncaambb"]) == carried
+    assert agent_core.covering(carried, "Exclude Illinois teams", ["nba", "ncaambb"]) == carried
+
+
+def test_figures_from_earlier_results_that_dont_cover_the_question_force_a_lookup():
+    memory = FakeMemory(events=[_earlier_turn([{"tool": "find_games", "input": {"sport": "ncaambb"}, "output": GAMES}])])
+    made_up = "| # | Pick | Win % |\n|---|---|---|\n| 1 | BOS | 71% |\n| 2 | NYK | 69% |\n| 3 | DEN | 68% |\n| 4 | OKC | 67% |"
+    model = FakeModel([_response(_text(made_up)), _response(_call("find_games", {"sport": "ncaambb"}), stop="tool_use"),
+                       _response(_text("DAY 77% at 7:00 PM."))])
+    clients, invoked = make_clients(model, FakeTable(), memory=memory, tools={"find_games": {"ok": True, "result": json.loads(GAMES)}})
+
+    events = run(PUBLIC, clients, "Which home teams are favoured by the most?")
+
+    assert model.requests[1]["tool_choice"] == {"type": "any"}
+    assert events[-1]["text"] == "DAY 77% at 7:00 PM."
+    assert len(invoked) == 1

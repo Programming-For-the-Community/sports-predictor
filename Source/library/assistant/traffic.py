@@ -51,10 +51,14 @@ _API_ROUTES = [
     (re.compile(rf"^/({_SPORT})/events/[^/]+/?$"), "/{sport}/events/{event_id}"),
     (re.compile(rf"^/({_SPORT})/(events|models|season|live-scores|model-performance|performance)/?$"), None),
 ]
+# The web build's own files; /app/ serves only the Android APK and its release file.
 _FRONTEND = re.compile(
     r"^/($|index\.html$|main\.dart\.js$|flutter[\w.]*\.js$|manifest\.json$|favicon\.png$|version\.json$|"
-    r"assets/|canvaskit/|icons/|app/|assistant/)"
+    r"assets/(AssetManifest[\w.]*|FontManifest\.json|NOTICES|fonts/|packages/|shaders/|assets/)|canvaskit/|icons/|"
+    r"app/[\w.-]+\.(apk|json)$|assistant/)"
 )
+# A dot-segment (/.env, /x/.git/) is never one of the app's paths.
+_DOT_SEGMENT = re.compile(r"/\.")
 
 
 def hour_key(hour: datetime) -> str:
@@ -72,7 +76,7 @@ def classify_path(raw: str | None) -> tuple[str, str]:
         match = pattern.match(path)
         if match:
             return (template.replace("{sport}", match.group(1)) if template else path.rstrip("/")), "route"
-    if _FRONTEND.match(path):
+    if _FRONTEND.match(path) and not _DOT_SEGMENT.search(path):
         return path if len(path) <= MAX_PATH else path[:MAX_PATH], "route"
     path = path[:MAX_PATH]
     if not path or not _SAFE_PATH.match(path):

@@ -418,7 +418,7 @@ def test_favourites_are_only_cleared_when_the_user_asks():
     assert model.requests[1]["messages"][-1]["content"][0]["is_error"] is True
 
 
-WIDE = "| Sport | Cost | Share | Change | Budget |\n|---|---|---|---|---|\n| nfl | $0.62 | 0.3% | +1% | 2% |"
+WIDE = "| Sport | Cost | Share | Change | Budget | Trend |\n|---|---|---|---|---|---|\n| nfl | $0.62 | 0.3% | +1% | 2% | up |"
 NARROW = "| Sport | Cost |\n|---|---|\n| nfl | $0.62 |"
 
 
@@ -439,7 +439,7 @@ def test_a_table_still_wide_after_one_reminder_is_kept():
 
 
 def test_widest_table_counts_cells_and_ignores_other_pipes():
-    assert agent_core.widest_table(WIDE) == 5
+    assert agent_core.widest_table(WIDE) == 6
     assert agent_core.widest_table(NARROW) == 2
     assert agent_core.widest_table("A | B is not a table") == 0
 

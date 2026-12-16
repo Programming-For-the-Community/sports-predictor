@@ -68,10 +68,10 @@ UNSAVED_MESSAGE = "I couldn't save that just now. Please ask again."
 # The chat card fits AssistantMarkdown.fittedTableColumns (3) columns and
 # scrolls wider tables sideways; past this many, a table is sent back once to
 # be narrowed, then kept as it is. Columns the user names are never narrowed.
-MAX_TABLE_COLUMNS = 4
-NARROW_IT = (f"A table in that answer has more than {MAX_TABLE_COLUMNS} columns, too wide for the chat window. Rewrite it with at most "
-             f"{MAX_TABLE_COLUMNS} columns: the name and the figures the question is about. Give any other figures in a "
-             "second small table. Keep every figure exactly as the tools gave it.")
+MAX_TABLE_COLUMNS = 5
+NARROW_IT = (f"A table in that answer has more than {MAX_TABLE_COLUMNS} columns, too wide for the chat window. Rewrite it as one table "
+             f"with at most {MAX_TABLE_COLUMNS} columns: drop the columns the question doesn't need (a column that is the same on every "
+             "row becomes a word in the headline). Never split the rows' fields across two tables. Keep every figure exactly as the tools gave it.")
 _ASKS_FOR_COLUMNS = re.compile(r"\bcolumns?\b", re.IGNORECASE)
 
 # A table of label/value pairs ("Metric | Value") mixing different things.
@@ -309,9 +309,18 @@ def preferences_system_block(stated: list[str]) -> list[dict]:
     return [{"type": "text", "text": PREFERENCES_BLOCK + "\n".join(f"- {p}" for p in stated)}] if stated else []
 
 
-CARRIED_NOTE = ("<earlier_results>The data behind your previous answer in this chat, from {tools}. Reuse it to reformat, re-sort, filter, "
-                "count or combine that answer without looking it up again; look up anything it doesn't cover, and live scores, which change.\n{data}"
+CARRIED_NOTE = ("<earlier_results>The data behind your previous answer in this chat, from {tools}. Reuse it only to reformat, re-sort, filter, "
+                "count or combine that answer. A question about another sport, team, game, date or kind of prediction needs a new lookup, "
+                "and so do live scores and whether a game has started or finished, which change.\n{data}"
                 "</earlier_results>")
+
+
+def covering(results: list[dict], question: str, sports: list[str]) -> list[dict]:
+    """The carried results, or none when the question names a sport they
+    don't include: those need a new lookup, never a reuse."""
+    text = " ".join(f"{json.dumps(r.get('input') or {})} {r['output']}" for r in results).lower()
+    named = [s for s in sports if re.search(rf"\b{re.escape(s)}\b", question, re.IGNORECASE)]
+    return [] if any(f'"{s.lower()}"' not in text for s in named) else results
 
 
 def _carried_note(results: list[dict]) -> str:
@@ -479,7 +488,9 @@ def _model_loop(profile: Profile, clients: Clients, turn: _Turn, messages: list[
             messages.append({"role": "user", "content": unbacked[0]})
             # A reply copying earlier answers' wording keeps skipping the call:
             # the retry must make one.
-            if unbacked[0] in NEEDS_A_CALL:
+            # Unsourced figures with no lookup this turn came from earlier
+            # results that don't cover the question.
+            if unbacked[0] in NEEDS_A_CALL or (unbacked[1] == UNVERIFIED_MESSAGE and not turn.sources):
                 request["tool_choice"] = {"type": "any"}
             continue
         request.pop("tool_choice", None)
@@ -546,7 +557,7 @@ def handle(profile: Profile, clients: Clients, payload: dict, authorization: str
     # training ended, so "this week" or "last month" needs it.
     hints = _context_note(profile, _favorites_of(profile, clients, sub) or {}, clients.sports(), payload.get("sport"), payload.get("event_id"))
     note = f"Today is {_today_note(clients.today(), clients.utc_today())}. {hints}".strip()
-    carried = history.carried(past.results)
+    carried = covering(history.carried(past.results), question, clients.sports())
     user_text = f"{question}\n\n<context>{note}</context>" + (f"\n\n{_carried_note(carried)}" if carried else "")
     messages = past.messages[-2 * profile.settings.history_turns:] + [{"role": "user", "content": user_text}]
     turn = _Turn(sub, gen_ai_spans.start_turn(clients.tracer, f"assistant_{profile.name}", session_id, question), question,

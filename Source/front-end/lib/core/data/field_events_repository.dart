@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../api/api_routes.dart';
+import '../api/request_gate.dart';
 import '../models/event_status.dart';
 import '../models/field_event.dart';
 import '../models/field_prediction.dart';
@@ -40,7 +41,8 @@ class FieldEventsRepository {
   }
 
   /// The raw GET /{sport}/predictions/events/{event_id} body -- see [parsePrediction].
-  Future<Object?> fetchEventPrediction(String sport, String eventId) => _api.get(ApiRoutes.eventPrediction(sport, eventId));
+  Future<Object?> fetchEventPrediction(String sport, String eventId) =>
+      predictionRequestGate.run(() => _api.get(ApiRoutes.eventPrediction(sport, eventId)));
 
   static PgaEventPrediction parsePrediction(Object? json) {
     final response = json as Map<String, dynamic>;

@@ -3,9 +3,39 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:front_end/core/widgets/prediction_computing_retry.dart';
+import 'package:front_end/core/widgets/prediction_retry_backoff.dart';
 
 void main() {
   group('PredictionComputingRetry', () {
+    setUp(resetPredictionRetries);
+
+    testWidgets('each retry of the same game waits twice as long, up to a minute', (tester) async {
+      var calls = 0;
+      void onInvalidate(WidgetRef _, String __, String ___) => calls++;
+      Widget retry(int round) => MaterialApp(
+            home: PredictionComputingRetry(
+                key: ValueKey(round), sport: 'nfl', eventId: '9', retryAfterSeconds: 5, invalidatePrediction: onInvalidate),
+          );
+
+      await tester.pumpWidget(retry(0));
+      await tester.pump(const Duration(milliseconds: 7001)); // 5s + up to 40%
+      expect(calls, 1);
+
+      // A fresh widget for the same game, as after a refetch: the wait is now 10s.
+      await tester.pumpWidget(retry(1));
+      await tester.pump(const Duration(milliseconds: 9999));
+      expect(calls, 1);
+      await tester.pump(const Duration(milliseconds: 4002));
+      expect(calls, 2);
+
+      expect(predictionRetryDelay('nfl', '9', 5).inMilliseconds, inInclusiveRange(20000, 28000));
+      for (var i = 0; i < 10; i++) {
+        countPredictionRetry('nfl', '9');
+      }
+      expect(predictionRetryDelay('nfl', '9', 5), lessThanOrEqualTo(maxRetryDelay * 1.4));
+      expect(predictionRetryDelay('nfl', '10', 5).inMilliseconds, lessThanOrEqualTo(7000));
+    });
+
     Widget wrap({int retryAfterSeconds = 2, bool compact = false, required void Function(WidgetRef, String, String) onInvalidate}) {
       return MaterialApp(
         home: Scaffold(

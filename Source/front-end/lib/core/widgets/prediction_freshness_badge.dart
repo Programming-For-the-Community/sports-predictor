@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import 'prediction_retry_backoff.dart';
 
 /// Sits alongside an already-rendered prediction (unlike
 /// PredictionComputingRetry, which replaces it) -- shown when predict-read
@@ -65,8 +66,9 @@ class _PredictionFreshnessBadgeState extends ConsumerState<PredictionFreshnessBa
   void _scheduleIfStale() {
     _refreshTimer?.cancel();
     if (!widget.stale) return;
-    _refreshTimer = Timer(Duration(seconds: widget.retryAfterSeconds ?? 5), () {
+    _refreshTimer = Timer(predictionRetryDelay(widget.sport, widget.eventId, widget.retryAfterSeconds ?? 5), () {
       if (!mounted) return;
+      countPredictionRetry(widget.sport, widget.eventId);
       widget.invalidatePrediction(ref, widget.sport, widget.eventId);
     });
   }

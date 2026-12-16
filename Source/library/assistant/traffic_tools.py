@@ -12,6 +12,9 @@ from library.assistant import traffic
 from library.assistant.date_ranges import clip, days_between, first_day, get_all, history_note, requested_range
 from library.assistant.settings import ToolSettings
 
+# The rule of rows the API's rate limit turned away (status 429).
+THROTTLED = "429"
+
 
 def traffic_rows(s3, start: date, end: date, source: str, hourly: bool = False) -> tuple[list[tuple[str, dict]], str | None]:
     """(bucket label, row) pairs for the range -- labels are days, or hours
@@ -101,19 +104,24 @@ def denied_endpoints(s3, args: dict, settings: ToolSettings) -> dict:
     start, end = requested_range(args, 7)
     source = args.get("source", "all")
     rows, data_from = traffic_rows(s3, start, end, source)
-    by_path: dict[tuple, dict] = defaultdict(lambda: {"blocked": 0, "ips": set()})
-    for _, row in rows:
+    by_path: dict[tuple, dict] = defaultdict(lambda: {"blocked": 0, "throttled": 0, "ips": set(), "days": defaultdict(int)})
+    for day, row in rows:
         b = by_path[(row["method"], row["path"], row["kind"])]
         b["blocked"] += row["n"]
+        b["throttled"] += row["n"] if row["rule"] == THROTTLED else 0
+        b["days"][day] += row["n"]
         if row["ip"]:
             b["ips"].add(row["ip"])
     total = sum(b["blocked"] for b in by_path.values())
     paths = [
-        {"method": k[0], "path": k[1], "kind": k[2], "blocked": b["blocked"], "distinct_ips": len(b["ips"]), "share_pct": _share(b["blocked"], total)}
+        {"method": k[0], "path": k[1], "kind": k[2], "blocked": b["blocked"], "throttled": b["throttled"],
+         "distinct_ips": len(b["ips"]), "share_pct": _share(b["blocked"], total), "by_day": dict(sorted(b["days"].items()))}
         for k, b in sorted(by_path.items(), key=lambda kv: -kv[1]["blocked"])
     ]
-    return {**_range_info(start, end, data_from, source), "total_blocked": total, "endpoints": paths[:settings.max_rows],
-            "note": "Paths are request data written by the client: app routes are shown as templates, anything else as sent (sanitised)."}
+    return {**_range_info(start, end, data_from, source), "total_blocked": total,
+            "total_throttled": sum(b["throttled"] for b in by_path.values()), "endpoints": paths[:settings.max_rows],
+            "note": "Paths are request data written by the client: app routes are shown as templates, anything else as sent (sanitised). "
+                    "throttled counts are the API's rate limit (HTTP 429) turning away the app's own users' requests, not attacks."}
 
 
 def denied_trend(s3, args: dict, settings: ToolSettings) -> dict:
