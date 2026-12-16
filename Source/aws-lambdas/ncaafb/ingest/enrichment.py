@@ -15,9 +15,26 @@ import logging
 
 from library.http.cfbd import CFBDClient
 from library.storage.ncaafb_coach_cache import coach_lookup_by_school, get_cached_coaches, rank_lookup_by_school
+from library.storage.ncaafb_rankings import save_season_rankings, week_rankings
 from library.storage.ncaafb_team_cache import attach_venue_indoor, get_cached_teams, teams_by_id
 
 logger = logging.getLogger("ncaafb-ingest")
+
+
+def _week_rank_by_school(season: int, week: int, client: CFBDClient, s3, bucket: str) -> dict[str, int]:
+    """{school: AP rank} for `week`, from one season-wide /rankings call that
+    is also saved to S3 whole."""
+    try:
+        season_rankings = client.get_rankings(season)
+    except Exception:
+        logger.exception("Failed fetching rankings for season %s -- rank fields will be omitted", season)
+        return {}
+    if season_rankings:
+        try:
+            save_season_rankings(s3, bucket, season, season_rankings)
+        except Exception:
+            logger.exception("Failed saving season %s rankings to S3", season)
+    return rank_lookup_by_school(week_rankings(season_rankings, week))
 
 
 def enrich_games(games: list[dict], season: int, week: int, client: CFBDClient, s3, bucket: str) -> None:
@@ -27,9 +44,10 @@ def enrich_games(games: list[dict], season: int, week: int, client: CFBDClient, 
     coach/ranking fetch failure is logged and those fields are simply
     omitted.
 
-    Rankings are fetched fresh every call -- a single bulk call scoped
-    to one week -- while teams and coaches use the season-scoped
-    cache."""
+    Rankings are fetched fresh every call -- one bulk call for the whole
+    season, saved to S3 (library.storage.ncaafb_rankings) for the season
+    projection's committee rankings, with this week's AP poll taken from
+    it -- while teams and coaches use the season-scoped cache."""
     try:
         attach_venue_indoor(games, season, client, s3, bucket)
     except Exception:
@@ -47,11 +65,7 @@ def enrich_games(games: list[dict], season: int, week: int, client: CFBDClient, 
         logger.exception("Failed fetching season coaches for %s -- coach fields will be omitted", season)
         coach_by_school = {}
 
-    try:
-        rank_by_school = rank_lookup_by_school(client.get_rankings(season, week=week))
-    except Exception:
-        logger.exception("Failed fetching rankings for season %s week %s -- rank fields will be omitted", season, week)
-        rank_by_school = {}
+    rank_by_school = _week_rank_by_school(season, week, client, s3, bucket)
 
     for game in games:
         home_id = str(game["homeId"]) if game.get("homeId") is not None else None

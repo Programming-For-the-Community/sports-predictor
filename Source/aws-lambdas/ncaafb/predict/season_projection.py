@@ -23,6 +23,7 @@ from library.serving.bracket_simulation import BracketSimulation, RealPostseason
 from library.serving.common import enrich_bracket_team_names, enrich_team_standings
 from library.serving.ncaafb_reads import _actual_result, _home_and_away
 from library.storage.feature_storage import FeatureStorage
+from library.storage.ncaafb_rankings import latest_committee_ranks, season_rankings_key
 from library.storage.season_projections import season_projection_key
 
 logger = logging.getLogger("ncaafb-predict")
@@ -115,7 +116,21 @@ def _title_games(events: list[dict], team_conference: dict[str, str]) -> dict[st
     return games
 
 
-def _season_standings_inputs(storage: FeatureStorage) -> dict:
+def _committee_ranks(raw_bucket, season: int | None) -> dict[str, int]:
+    """The CFP committee's latest ranking this season, from the rankings
+    NCAAFB ingest saves; empty before its first release or without
+    raw_bucket."""
+    if raw_bucket is None or season is None:
+        return {}
+    try:
+        rankings = raw_bucket.get_json_or_none(season_rankings_key(season))
+    except Exception:
+        logger.exception("Couldn't read season %s rankings -- CFP field selection uses the model alone", season)
+        return {}
+    return latest_committee_ranks(rankings or [])
+
+
+def _season_standings_inputs(storage: FeatureStorage, raw_bucket=None) -> dict:
     """Fetches this season's completed+scheduled events once and derives
     everything simulate_season and the ranking feature rows need."""
     scheduled, all_completed, completed, current_season = _current_season_events(storage)
@@ -142,6 +157,7 @@ def _season_standings_inputs(storage: FeatureStorage) -> dict:
         "team_next_event": team_next_event,
         "team_last_completed_date": team_last_completed_date,
         "real_current_rank": _real_current_ranks(completed + scheduled),
+        "committee_rank": _committee_ranks(raw_bucket, current_season),
         "games_remaining": Counter(team_id for pair in remaining_games for team_id in pair),
         "avg_points_scored": avg_points_scored,
         "avg_points_allowed": avg_points_allowed,
@@ -193,6 +209,25 @@ def _current_model_scores(estimator, model_card: dict, teams: list[str], season_
     )
 
 
+def _selection_score_teams(score_teams, season_inputs: dict):
+    """score_teams for picking and seeding the CFP field. Once the committee
+    has ranked teams, a team's score is its committee rank (an unranked team
+    just below the last ranked one, or the model's own score if that is
+    lower) moved by the change in its model score from today's record to the
+    one being scored -- so once no games are left, the committee's order."""
+    committee = season_inputs["committee_rank"]
+    if not committee:
+        return score_teams
+    today = score_teams(season_inputs["wins"], season_inputs["losses"], season_inputs["current_ratings"])
+    unranked = max(committee.values()) + 1
+    base = {team: committee.get(team, max(score, unranked)) for team, score in today.items()}
+
+    def score(wins: dict, losses: dict, ratings: dict) -> dict[str, float]:
+        return {team: base[team] + value - today[team] for team, value in score_teams(wins, losses, ratings).items()}
+
+    return score
+
+
 def _model_rankings(estimator, model_card: dict, teams: list[str], season_inputs: dict) -> dict[str, int]:
     """The national-ranking model's own opinion of today's ranking --
     rank is each team's 1-based position once sorted by
@@ -236,7 +271,8 @@ def _round_odds_columns(fmt: season_simulation.CfpFormat) -> list[tuple[str, str
 def _real_cfp_field(events: list[dict], projected: list[str], ranks: dict[str, int]) -> list[str] | None:
     """The real field's seeds, best first, once every first-round game is
     set -- the number of seeds says how big the field is. A bye seed not yet
-    in a game is filled by poll rank, then the projected order."""
+    in a game is filled by `ranks` (the committee's, else the AP poll), then
+    the projected order."""
     by_seed: dict[int, str] = {}
     for event in events:
         home_away = _home_and_away(event)
@@ -275,7 +311,8 @@ def _bracket_payload(
     """The CFP bracket as one simulated run -- see library.serving.
     bracket_simulation. Once the real field is out, its own seeds. Before
     that, seeds from the season simulation's projected end-of-year wins
-    while the regular season still has games left, else real wins.
+    while the regular season still has games left, else real wins, scored
+    against the committee's ranking once it has one (_selection_score_teams).
     point_differential/ratings stay at today's real value either way --
     simulate_season doesn't project either forward. None if fewer teams
     are tracked than the season's field holds. "real_field" says which."""
@@ -290,7 +327,10 @@ def _bracket_payload(
         wins = {team_id: projection["projected_wins"] for team_id, projection in simulation.items()}
         losses = {team_id: projection["projected_losses"] for team_id, projection in simulation.items()}
 
-    model_scores = _batch_score_teams(estimator, model_card, teams, season_inputs, wins, losses, season_inputs["current_ratings"])
+    def score_teams(wins: dict, losses: dict, ratings: dict) -> dict[str, float]:
+        return _batch_score_teams(estimator, model_card, teams, season_inputs, wins, losses, ratings)
+
+    model_scores = _selection_score_teams(score_teams, season_inputs)(wins, losses, season_inputs["current_ratings"])
     conferences = season_simulation._group_by_conference(season_inputs["team_conference"])
     champions = {
         conference: season_simulation._conference_champion(
@@ -302,7 +342,7 @@ def _bracket_payload(
     events = bracket_projection.real_postseason_events(
         storage, SPORT, season_inputs["current_season"], lambda event: bool(event.get("is_playoff_game")),
     )
-    real_seeds = _real_cfp_field(events, projected, season_inputs["real_current_rank"])
+    real_seeds = _real_cfp_field(events, projected, season_inputs["committee_rank"] or season_inputs["real_current_rank"])
     seeds = real_seeds or projected
     if real_seeds:
         fmt = _format_for_size(len(real_seeds))
@@ -323,8 +363,10 @@ def postseason_active(storage: FeatureStorage) -> bool:
     return bracket_projection.postseason_active(storage, SPORT, lambda event: bool(event.get("is_playoff_game")))
 
 
-def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> dict:
-    season_inputs = _season_standings_inputs(storage)
+def build_season_projection(storage: FeatureStorage, s3, predictions_table, raw_bucket=None) -> dict:
+    """raw_bucket holds the committee rankings (_committee_ranks); without it
+    the CFP field comes from the ranking model alone."""
+    season_inputs = _season_standings_inputs(storage, raw_bucket)
     teams = list(season_inputs["team_conference"])
 
     simulation: dict[str, dict] = {}
@@ -334,9 +376,10 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
         try:
             estimator, model_card = model_loader.load_current_model(s3, SPORT, RANKING_MODEL_NAME)
 
-            def score_teams(wins: dict, losses: dict, ratings: dict) -> dict[str, float]:
+            def model_score_teams(wins: dict, losses: dict, ratings: dict) -> dict[str, float]:
                 return _batch_score_teams(estimator, model_card, teams, season_inputs, wins, losses, ratings)
 
+            score_teams = _selection_score_teams(model_score_teams, season_inputs)
             simulation = season_simulation.simulate_season(
                 season_inputs["wins"], season_inputs["losses"], season_inputs["point_differential"],
                 season_inputs["remaining_games"], season_inputs["current_ratings"],
@@ -388,11 +431,12 @@ def build_season_projection(storage: FeatureStorage, s3, predictions_table) -> d
     }
 
 
-def run_scheduled(storage: FeatureStorage, model_bucket, predictions_table) -> dict:
+def run_scheduled(storage: FeatureStorage, model_bucket, predictions_table, raw_bucket=None) -> dict:
     """Entry point for the weekly EventBridge Scheduler invoke -- computes the projection
     once and writes it to S3. predictions_table is used by _bracket_payload to
-    read/write real CFP games' logged predictions."""
-    result = build_season_projection(storage, model_bucket, predictions_table)
+    read/write real CFP games' logged predictions; raw_bucket holds the
+    committee rankings."""
+    result = build_season_projection(storage, model_bucket, predictions_table, raw_bucket)
     model_bucket.put_json(season_projection_key(SPORT), result)
     logger.info("Wrote season projection for %s to S3", SPORT)
     return {"status": "ok"}

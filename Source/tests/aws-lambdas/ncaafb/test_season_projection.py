@@ -50,6 +50,19 @@ def _scheduled_event(event_key, season, event_date, home_id, away_id, *,
     }
 
 
+def _raw_bucket(rankings: list[dict] | None = None) -> MagicMock:
+    bucket = MagicMock()
+    bucket.get_json_or_none.return_value = rankings
+    return bucket
+
+
+def _committee_week(week: int, ranks: dict[str, int]) -> dict:
+    return {"week": week, "polls": [
+        {"poll": "AP Top 25", "ranks": [{"teamId": 999, "rank": 1}]},
+        {"poll": "Playoff Committee Rankings", "ranks": [{"teamId": int(t), "rank": r} for t, r in ranks.items()]},
+    ]}
+
+
 def _model_card(version: int) -> dict:
     return {"version": version, "algorithm": "fake", "feature_columns": []}
 
@@ -201,6 +214,7 @@ class TestScheduledSeasonProjection:
         monkeypatch.setattr(ncaafb_predict, "_model_bucket", model_bucket)
         predictions_table = MagicMock()
         monkeypatch.setattr(ncaafb_predict, "_predictions_table", predictions_table)
+        monkeypatch.setattr(ncaafb_predict, "_raw_bucket", _raw_bucket())
         predictions_table.query.return_value = []
         storage.get_all_events.side_effect = lambda sport, status: {
             "completed": [_completed_event("E1", 2025, "12", "24", 27, 20)],
@@ -227,6 +241,7 @@ class TestScheduledSeasonProjection:
         monkeypatch.setattr(ncaafb_predict, "_model_bucket", model_bucket)
         predictions_table = MagicMock()
         monkeypatch.setattr(ncaafb_predict, "_predictions_table", predictions_table)
+        monkeypatch.setattr(ncaafb_predict, "_raw_bucket", _raw_bucket())
         predictions_table.query.return_value = []
         storage.get_all_events.side_effect = lambda sport, status: {
             "completed": [_completed_event("E1", 2025, "12", "24", 27, 20)],
@@ -251,6 +266,7 @@ class TestScheduledSeasonProjection:
         monkeypatch.setattr(ncaafb_predict, "_model_bucket", model_bucket)
         predictions_table = MagicMock()
         monkeypatch.setattr(ncaafb_predict, "_predictions_table", predictions_table)
+        monkeypatch.setattr(ncaafb_predict, "_raw_bucket", _raw_bucket())
         predictions_table.query.return_value = []
         storage.get_all_events.side_effect = lambda sport, status: {
             "completed": self.TWELVE_TEAM_EVENTS,
@@ -271,6 +287,7 @@ class TestScheduledSeasonProjection:
         monkeypatch.setattr(ncaafb_predict, "_model_bucket", model_bucket)
         predictions_table = MagicMock()
         monkeypatch.setattr(ncaafb_predict, "_predictions_table", predictions_table)
+        monkeypatch.setattr(ncaafb_predict, "_raw_bucket", _raw_bucket())
         predictions_table.query.return_value = []
         storage.get_all_events.side_effect = lambda sport, status: {
             "completed": self.TWELVE_TEAM_EVENTS,
@@ -309,6 +326,7 @@ class TestScheduledSeasonProjection:
         monkeypatch.setattr(ncaafb_predict, "_model_bucket", model_bucket)
         predictions_table = MagicMock()
         monkeypatch.setattr(ncaafb_predict, "_predictions_table", predictions_table)
+        monkeypatch.setattr(ncaafb_predict, "_raw_bucket", _raw_bucket())
         predictions_table.query.return_value = []
         storage.get_all_events.side_effect = lambda sport, status: {
             "completed": events,
@@ -338,6 +356,7 @@ class TestScheduledSeasonProjection:
         monkeypatch.setattr(ncaafb_predict, "_model_bucket", model_bucket)
         predictions_table = MagicMock()
         monkeypatch.setattr(ncaafb_predict, "_predictions_table", predictions_table)
+        monkeypatch.setattr(ncaafb_predict, "_raw_bucket", _raw_bucket())
         predictions_table.query.return_value = []
         storage.get_all_events.side_effect = lambda sport, status: {
             "completed": self.TWELVE_TEAM_EVENTS,
@@ -354,3 +373,70 @@ class TestScheduledSeasonProjection:
         body = model_bucket.put_json.call_args[0][1]
         assert body["standings"][0]["projected_wins"] == 8.0
         assert body["standings"][0]["model_rank"] is None
+
+
+class TestCommitteeRanks:
+    def test_the_latest_committee_release_from_the_season_rankings_file(self):
+        bucket = _raw_bucket([_committee_week(11, {"12": 1, "24": 2}), _committee_week(10, {"24": 1, "12": 2})])
+
+        assert season_projection._committee_ranks(bucket, 2026) == {"12": 1, "24": 2}
+        bucket.get_json_or_none.assert_called_once_with("ncaafb/rankings/2026.json")
+
+    def test_empty_before_the_first_release_or_without_a_file(self):
+        assert season_projection._committee_ranks(_raw_bucket([{"week": 3, "polls": []}]), 2026) == {}
+        assert season_projection._committee_ranks(_raw_bucket(None), 2026) == {}
+        assert season_projection._committee_ranks(None, 2026) == {}
+        assert season_projection._committee_ranks(_raw_bucket([]), None) == {}
+
+    def test_a_read_failure_leaves_the_model_alone(self):
+        bucket = MagicMock()
+        bucket.get_json_or_none.side_effect = Exception("S3 down")
+
+        assert season_projection._committee_ranks(bucket, 2026) == {}
+
+    def test_the_scheduled_run_reads_the_committee_rankings_from_the_raw_bucket(self, monkeypatch):
+        storage = MagicMock()
+        monkeypatch.setattr(ncaafb_predict, "_storage", storage)
+        monkeypatch.setattr(ncaafb_predict, "_model_bucket", MagicMock())
+        monkeypatch.setattr(ncaafb_predict, "_predictions_table", MagicMock())
+        raw_bucket = _raw_bucket(None)
+        monkeypatch.setattr(ncaafb_predict, "_raw_bucket", raw_bucket)
+        storage.get_all_events.side_effect = lambda sport, status: {
+            "completed": [_completed_event("E1", 2025, "12", "24", 27, 20)],
+            "scheduled": [],
+        }[status]
+
+        ncaafb_predict.lambda_handler({"detail-type": "ScheduledSeasonProjection"}, None)
+
+        raw_bucket.get_json_or_none.assert_called_once_with("ncaafb/rankings/2025.json")
+
+
+class TestSelectionScoreTeams:
+    INPUTS = {"wins": {"a": 9}, "losses": {"a": 3}, "current_ratings": {}}
+
+    def test_the_model_alone_before_the_committee_ranks_anyone(self):
+        def score_teams(wins, losses, ratings):
+            return {}
+
+        assert season_projection._selection_score_teams(score_teams, {**self.INPUTS, "committee_rank": {}}) is score_teams
+
+    def test_the_committee_order_when_nothing_changes(self):
+        model = {"a": 1.0, "b": 2.0, "c": 3.0, "d": 30.0}
+        score = season_projection._selection_score_teams(
+            lambda wins, losses, ratings: dict(model), {**self.INPUTS, "committee_rank": {"c": 1, "a": 2}},
+        )
+
+        scores = score({}, {}, {})
+
+        assert sorted(scores, key=scores.get) == ["c", "a", "b", "d"]
+        assert scores == {"c": 1.0, "a": 2.0, "b": 3.0, "d": 30.0}
+
+    def test_a_team_moves_from_its_committee_rank_by_its_model_change(self):
+        today = {"a": 4.0, "b": 9.0}
+        simulated = {"a": 4.5, "b": 5.0}
+        calls = iter([today, simulated])
+        score = season_projection._selection_score_teams(
+            lambda wins, losses, ratings: next(calls), {**self.INPUTS, "committee_rank": {"a": 5, "b": 6}},
+        )
+
+        assert score({}, {}, {}) == {"a": 5.5, "b": 2.0}

@@ -11,10 +11,12 @@ API Gateway. Two invocation shapes:
            the same S3 cache predict-read reads from.
 """
 import logging
+import os
 
 import event_prediction
 import season_projection
 
+from library.aws import lambda_singletons
 from library.aws.dynamodb_table import DynamoDBTable
 from library.aws.s3_manager import S3Manager
 from library.aws.serving_resources import ServingResources
@@ -28,11 +30,21 @@ logger = logging.getLogger("ncaafb-predict")
 _storage: FeatureStorage | None = None
 _model_bucket: S3Manager | None = None
 _predictions_table: DynamoDBTable | None = None
+_raw_bucket: S3Manager | None = None
 
 _resources = ServingResources(globals())
 _get_storage = _resources.storage
 _get_model_bucket = _resources.model_bucket
 _get_predictions_table = _resources.predictions_table
+
+
+def _get_raw_bucket() -> S3Manager:
+    # Read-only: season_projection.py reads the CFP committee rankings
+    # NCAAFB ingest saves (library.storage.ncaafb_rankings).
+    return lambda_singletons.get_or_create(
+        globals(), "_raw_bucket",
+        lambda: S3Manager(os.environ["RAW_BUCKET_NAME"], region=os.environ.get("AWS_REGION")),
+    )
 
 
 # EventBridge Scheduler warmup ping (scheduler-predict-warmup.tf) -- keeps
@@ -41,7 +53,8 @@ _get_predictions_table = _resources.predictions_table
 # environment instead of paying that cost itself.
 lambda_handler = make_event_prediction_lambda_handler(
     resources=_resources, event_prediction=event_prediction,
-    run_scheduled_fn=lambda: season_projection.run_scheduled(*_resources.all()),
+    run_scheduled_fn=lambda: season_projection.run_scheduled(*_resources.all(), _get_raw_bucket()),
     postseason_active_fn=lambda: season_projection.postseason_active(_resources.storage()),
     logger=logger, player_props=True,
+    extra_warmups=(_get_raw_bucket,),
 )

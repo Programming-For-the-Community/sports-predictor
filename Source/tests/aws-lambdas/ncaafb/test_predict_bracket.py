@@ -55,7 +55,7 @@ class TestBracketPayload:
             "point_differential": {team_id: 0 for team_id in TEAMS},
             "current_ratings": {},
             "team_conference": TEAM_CONFERENCE,
-            "title_games": {}, "real_current_rank": {},
+            "title_games": {}, "real_current_rank": {}, "committee_rank": {},
             "remaining_games": [],  # regular season over -- seeds off real wins/losses above
         }
 
@@ -85,7 +85,7 @@ class TestBracketPayload:
             "point_differential": {team_id: 0 for team_id in TEAMS},
             "current_ratings": {},
             "team_conference": TEAM_CONFERENCE,
-            "title_games": {}, "real_current_rank": {},
+            "title_games": {}, "real_current_rank": {}, "committee_rank": {},
             "remaining_games": [],  # regular season over -- seeds off real wins/losses above
         }
 
@@ -117,7 +117,7 @@ class TestBracketPayload:
             "point_differential": {team_id: 0 for team_id in TEAMS},
             "current_ratings": {},
             "team_conference": TEAM_CONFERENCE,
-            "title_games": {}, "real_current_rank": {},
+            "title_games": {}, "real_current_rank": {}, "committee_rank": {},
             "remaining_games": [("t0", "t1")],  # season still in progress
         }
         simulation = {
@@ -138,6 +138,35 @@ class TestBracketPayload:
 
         assert captured["wins"] == {team_id: simulation[team_id]["projected_wins"] for team_id in TEAMS}
 
+    def test_once_no_games_are_left_the_field_is_seeded_by_the_committee(self):
+        storage = MagicMock()
+        storage.get_all_events.return_value = []
+        predictions_table = MagicMock()
+        predictions_table.query.return_value = []
+        committee = {team_id: 12 - i for i, team_id in enumerate(TEAMS)}  # t11 first, t0 last
+        season_inputs = {
+            "current_season": 2025,
+            "wins": {team_id: 10 for team_id in TEAMS},
+            "losses": {team_id: 2 for team_id in TEAMS},
+            "point_differential": {team_id: 0 for team_id in TEAMS},
+            "current_ratings": {},
+            "team_conference": TEAM_CONFERENCE,
+            "title_games": {}, "real_current_rank": {}, "committee_rank": committee,
+            "remaining_games": [],
+        }
+
+        with patch.object(season_projection, "_batch_score_teams", return_value={team_id: i for i, team_id in enumerate(TEAMS)}):
+            result = season_projection._bracket_payload(
+                storage, MagicMock(), predictions_table, season_inputs, MagicMock(), _model_card(), TEAMS, {},
+            )
+
+        seeds = {
+            team: seed
+            for round_ in result["rounds"] for m in round_["matchups"]
+            for team, seed in ((m["team_a"], m["seed_a"]), (m["team_b"], m["seed_b"]))
+        }
+        assert seeds == committee
+
 
 def _cfp_game(key, home, away, seeds, **kwargs):
     return {**_postseason_event(key, 2025, home, away, **kwargs), "home_seed": seeds[0], "away_seed": seeds[1]}
@@ -155,6 +184,24 @@ class TestRealField:
         assert season_projection._real_cfp_field(self.FIRST_ROUND, self.PROJECTED, self.RANKS) == [
             "t7", "t6", "t5", "t4", "t11", "t10", "t9", "t8", "t3", "t2", "t1", "t0",
         ]
+
+    def test_the_bracket_fills_byes_from_the_committee_over_the_poll(self):
+        storage = MagicMock()
+        storage.get_all_events.side_effect = lambda sport, status: [e for e in self.FIRST_ROUND if e["status"] == status]
+        season_inputs = {
+            "current_season": 2025, "wins": {}, "losses": {}, "point_differential": {}, "current_ratings": {},
+            "team_conference": TEAM_CONFERENCE, "remaining_games": [], "title_games": {},
+            "real_current_rank": self.RANKS, "committee_rank": {"t5": 1, "t6": 2, "t7": 3},
+        }
+
+        with patch.object(season_projection, "_batch_score_teams", return_value={t: i for i, t in enumerate(TEAMS)}), \
+             patch.object(season_projection.bracket_projection, "logged_home_probability", return_value=lambda event: None):
+            bracket = season_projection._bracket_payload(
+                storage, MagicMock(), MagicMock(), season_inputs, MagicMock(), _model_card(), TEAMS, {},
+            )
+
+        quarterfinals = bracket["rounds"][1]["matchups"]
+        assert {m["team_a"]: m["seed_a"] for m in quarterfinals if m["seed_a"] <= 4} == {"t5": 1, "t6": 2, "t7": 3, "t4": 4}
 
     def test_a_quarterfinal_names_its_bye_seed(self):
         events = [*self.FIRST_ROUND, _cfp_game("Q1", "t4", "t11", (4, 5))]
@@ -176,7 +223,7 @@ class TestRealField:
         storage.get_all_events.side_effect = lambda sport, status: [e for e in self.FIRST_ROUND if e["status"] == status]
         season_inputs = {
             "current_season": 2025, "wins": {}, "losses": {}, "point_differential": {}, "current_ratings": {},
-            "team_conference": TEAM_CONFERENCE, "remaining_games": [], "title_games": {}, "real_current_rank": self.RANKS,
+            "team_conference": TEAM_CONFERENCE, "remaining_games": [], "title_games": {}, "real_current_rank": self.RANKS, "committee_rank": {},
         }
 
         with patch.object(season_projection, "_batch_score_teams", return_value={t: i for i, t in enumerate(TEAMS)}), \

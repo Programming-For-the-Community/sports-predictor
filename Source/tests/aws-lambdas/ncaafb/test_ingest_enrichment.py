@@ -10,6 +10,7 @@ plain sys.path entry) is registered in sys.modules by conftest.py.
 """
 from unittest.mock import MagicMock, patch
 
+import pytest
 from enrichment import enrich_games
 
 
@@ -22,6 +23,11 @@ def _coach(first, last, school, year, wins, losses, ties=0, hire_year=None):
 
 
 class TestEnrichGames:
+    @pytest.fixture(autouse=True)
+    def save_season_rankings(self):
+        with patch("enrichment.save_season_rankings") as save:
+            yield save
+
     def _teams(self):
         return [
             {"id": "2", "school": "Georgia", "conference": "SEC", "location": {"dome": False}},
@@ -31,7 +37,7 @@ class TestEnrichGames:
     def test_attaches_coach_and_rank_by_resolving_school_via_teams(self):
         games = [{"id": "1", "homeId": "2", "awayId": "52"}]
         mock_client = MagicMock()
-        mock_client.get_rankings.return_value = [{"polls": [
+        mock_client.get_rankings.return_value = [{"week": 4, "polls": [
             {"poll": "AP Top 25", "ranks": [{"school": "Georgia", "rank": 1}]},
         ]}]
         mock_s3 = MagicMock()
@@ -52,7 +58,7 @@ class TestEnrichGames:
         # Today's coach record includes the game's own result.
         games = [{"id": "1", "homeId": "2", "awayId": "52", "completed": True}]
         mock_client = MagicMock()
-        mock_client.get_rankings.return_value = [{"polls": [
+        mock_client.get_rankings.return_value = [{"week": 4, "polls": [
             {"poll": "AP Top 25", "ranks": [{"school": "Georgia", "rank": 1}]},
         ]}]
 
@@ -79,7 +85,7 @@ class TestEnrichGames:
     def test_teams_fetch_failure_omits_coach_and_rank_fields_without_raising(self):
         games = [{"id": "1", "homeId": "2", "awayId": "52"}]
         mock_client = MagicMock()
-        mock_client.get_rankings.return_value = [{"polls": [
+        mock_client.get_rankings.return_value = [{"week": 4, "polls": [
             {"poll": "AP Top 25", "ranks": [{"school": "Georgia", "rank": 1}]},
         ]}]
 
@@ -108,10 +114,17 @@ class TestEnrichGames:
         assert games[0]["home_current_rank"] is None
         assert games[0]["away_current_rank"] is None
 
-    def test_rankings_scoped_to_the_given_week(self):
+    def test_one_season_wide_rankings_call_saved_whole_with_ap_ranks_from_the_given_week(self, save_season_rankings):
         games = [{"id": "1", "homeId": "2", "awayId": "52"}]
+        rankings = [
+            {"week": 6, "polls": [{"poll": "AP Top 25", "ranks": [{"school": "Georgia", "rank": 3}]}]},
+            {"week": 7, "polls": [
+                {"poll": "Playoff Committee Rankings", "ranks": [{"school": "Alabama", "rank": 1, "teamId": 52}]},
+                {"poll": "AP Top 25", "ranks": [{"school": "Georgia", "rank": 2}]},
+            ]},
+        ]
         mock_client = MagicMock()
-        mock_client.get_rankings.return_value = []
+        mock_client.get_rankings.return_value = rankings
         mock_s3 = MagicMock()
 
         with patch("enrichment.attach_venue_indoor"), \
@@ -119,12 +132,55 @@ class TestEnrichGames:
              patch("enrichment.get_cached_coaches", return_value=[]):
             enrich_games(games, 2025, 7, mock_client, mock_s3, "bucket")
 
-        mock_client.get_rankings.assert_called_once_with(2025, week=7)
+        mock_client.get_rankings.assert_called_once_with(2025)
+        save_season_rankings.assert_called_once_with(mock_s3, "bucket", 2025, rankings)
+        assert games[0]["home_current_rank"] == 2
+        assert games[0]["away_current_rank"] is None
+
+    def test_no_ap_rank_for_a_week_the_poll_has_not_reached(self):
+        games = [{"id": "1", "homeId": "2", "awayId": "52"}]
+        mock_client = MagicMock()
+        mock_client.get_rankings.return_value = [{"week": 4, "polls": [
+            {"poll": "AP Top 25", "ranks": [{"school": "Georgia", "rank": 1}]},
+        ]}]
+
+        with patch("enrichment.attach_venue_indoor"), \
+             patch("enrichment.get_cached_teams", return_value=self._teams()), \
+             patch("enrichment.get_cached_coaches", return_value=[]):
+            enrich_games(games, 2025, 5, mock_client, MagicMock(), "bucket")
+
+        assert games[0]["home_current_rank"] is None
+
+    def test_a_rankings_save_failure_still_attaches_ranks(self, save_season_rankings):
+        games = [{"id": "1", "homeId": "2", "awayId": "52"}]
+        mock_client = MagicMock()
+        mock_client.get_rankings.return_value = [{"week": 4, "polls": [
+            {"poll": "AP Top 25", "ranks": [{"school": "Georgia", "rank": 1}]},
+        ]}]
+        save_season_rankings.side_effect = Exception("S3 down")
+
+        with patch("enrichment.attach_venue_indoor"), \
+             patch("enrichment.get_cached_teams", return_value=self._teams()), \
+             patch("enrichment.get_cached_coaches", return_value=[]):
+            enrich_games(games, 2025, 4, mock_client, MagicMock(), "bucket")  # must not raise
+
+        assert games[0]["home_current_rank"] == 1
+
+    def test_nothing_saved_when_the_rankings_fetch_fails(self, save_season_rankings):
+        mock_client = MagicMock()
+        mock_client.get_rankings.side_effect = Exception("CFBD timeout")
+
+        with patch("enrichment.attach_venue_indoor"), \
+             patch("enrichment.get_cached_teams", return_value=self._teams()), \
+             patch("enrichment.get_cached_coaches", return_value=[]):
+            enrich_games([{"id": "1", "homeId": "2", "awayId": "52"}], 2025, 4, mock_client, MagicMock(), "bucket")
+
+        save_season_rankings.assert_not_called()
 
     def test_venue_indoor_fetch_failure_does_not_block_coach_rank_enrichment(self):
         games = [{"id": "1", "homeId": "2", "awayId": "52"}]
         mock_client = MagicMock()
-        mock_client.get_rankings.return_value = [{"polls": [
+        mock_client.get_rankings.return_value = [{"week": 4, "polls": [
             {"poll": "AP Top 25", "ranks": [{"school": "Georgia", "rank": 1}]},
         ]}]
         mock_s3 = MagicMock()

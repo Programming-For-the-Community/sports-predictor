@@ -229,13 +229,14 @@ def _process_teamstats(payload: list, key: str) -> None:
     logger.info("Wrote %d team stat lines from %s", total, key)
 
 
-# CFBD supplements feature engineering and predict read straight from S3.
-_READ_IN_PLACE_PREFIXES = ("ncaafb/advanced/", "ncaafb/talent/", "ncaafb/returning/")
+# Read straight from S3: CFBD supplements by feature engineering and predict,
+# season rankings by the season projection.
+_READ_IN_PLACE_PREFIXES = ("ncaafb/advanced/", "ncaafb/talent/", "ncaafb/returning/", "ncaafb/rankings/")
 
 
 def _dispatch(bucket: str, key: str) -> None:
     if key.startswith(_READ_IN_PLACE_PREFIXES):
-        logger.info("Read in place by feature engineering, nothing to normalize: %s", key)
+        logger.info("Read in place, nothing to normalize: %s", key)
         return
     response = _s3.get_object(Bucket=bucket, Key=key, ExpectedBucketOwner=get_account_id())
     payload = json.loads(response["Body"].read())

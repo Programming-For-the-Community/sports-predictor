@@ -59,6 +59,7 @@ from library.aws.boto_config import DEFAULT_CONFIG
 from library.http.cfbd import CFBDClient
 from library.parsing import us_eastern_date_from_iso
 from library.storage.ncaafb_coach_cache import coach_lookup_by_school, get_cached_coaches, rank_lookup_by_school
+from library.storage.ncaafb_rankings import season_rankings_key
 from library.storage.ncaafb_team_cache import get_cached_teams, teams_by_id
 from library.storage.pipeline_storage import PipelineStorage
 
@@ -93,10 +94,10 @@ def seed_teams(client: CFBDClient, storage: PipelineStorage, s3, bucket: str, se
 
 def _season_rank_lookup(client: CFBDClient, storage: PipelineStorage, season: int) -> dict[int, dict[str, int]]:
     """{week: {school: rank}} for every week of `season`'s AP Top 25 poll,
-    from one get_rankings call. Also writes the raw payload to S3 for
-    feature-engineering to consume."""
+    from one get_rankings call. Also writes the raw payload to S3 (see
+    library.storage.ncaafb_rankings)."""
     weekly = client.get_rankings(season)
-    storage.put_raw_json(f"ncaafb/rankings/{season}.json", weekly)
+    storage.put_raw_json(season_rankings_key(season), weekly)
 
     lookup: dict[int, dict[str, int]] = {}
     for week_entry in weekly:

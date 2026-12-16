@@ -51,11 +51,13 @@ _load_handler("ncaafb_live_scores", "aws-lambdas/ncaafb/live-scores/handler.py")
 @pytest.fixture(autouse=True)
 def _reset_ncaafb_singletons(reset_singletons):
     """Every ncaafb_* handler module registered above has its own
-    module-level singleton cache (FeatureStorage/S3Manager/DynamoDBTable)
-    -- reset before/after every test in this directory via
+    module-level singleton cache (FeatureStorage/S3Manager/DynamoDBTable/
+    a raw-bucket handle) -- reset before/after every test in this directory via
     Source/tests/conftest.py's own reset_singletons, regardless of which
     handler a given test file actually exercises (a no-op for any module
     that test never touches)."""
-    reset_singletons(sys.modules.get("ncaafb_predict"), _storage=None, _model_bucket=None, _predictions_table=None)
+    reset_singletons(
+        sys.modules.get("ncaafb_predict"), _storage=None, _model_bucket=None, _predictions_table=None, _raw_bucket=None,
+    )
     reset_singletons(sys.modules.get("ncaafb_normalize"), _storage=None)
     reset_singletons(sys.modules.get("ncaafb_live_scores"), _storage=None)
