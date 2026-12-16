@@ -31,7 +31,7 @@ has to uninstall and reinstall, so keep an offline backup.
      -alias sports-predictor -keyalg RSA -keysize 4096 -validity 10000
    ```
 
-2. Add three repository secrets and one variable (GitHub → Settings → Secrets and variables → Actions):
+2. Add three repository secrets and two variables (GitHub → Settings → Secrets and variables → Actions):
 
    | Name | Kind | Value |
    | --- | --- | --- |
@@ -39,6 +39,12 @@ has to uninstall and reinstall, so keep an offline backup.
    | `ANDROID_KEYSTORE_PASSWORD` | secret | the keystore password |
    | `ANDROID_KEY_PASSWORD` | secret | the key password (the same as the keystore's for a PKCS12 keystore) |
    | `ANDROID_KEY_ALIAS` | variable | `sports-predictor` |
+   | `ANDROID_SIGNING_CERT_SHA256` | variable | the certificate's SHA-256, lowercase hex without colons (below) |
+
+   The certificate's SHA-256 is the `SHA256:` line of
+   `keytool -list -v -keystore sports-predictor-release.jks -alias sports-predictor`.
+   `mobile_hosting.yml` refuses to publish an APK whose only signer isn't
+   that certificate.
 
 `mobile_hosting.yml` writes these to `android/app/release.jks` and
 `android/key.properties` (both gitignored) before building.

@@ -78,10 +78,10 @@ Future<void> runBackgroundChecks({
   // SharedPreferences cache was filled.
   await prefs.reload();
   final settings = NotificationSettings.read(prefs);
-  if (settings.appUpdates) {
-    await _checkForUpdate(prefs, notifier, installedVersionCode, clients.release);
-  }
   final api = _BackgroundApi(prefs, tokenStore, clients.auth, clients.httpOrDefault);
+  if (settings.appUpdates) {
+    await _checkForUpdate(prefs, notifier, installedVersionCode, clients.releaseClient ?? AppReleaseClient(get: api.getJson));
+  }
   final now = nowUtc ?? DateTime.now().toUtc();
   await _checkModelReports(prefs, notifier, settings, api, now);
   // Signed out: the widgets keep their last data.
@@ -101,7 +101,6 @@ class BackgroundClients {
   final CognitoAuthClient? authClient;
 
   http.Client get httpOrDefault => httpClient ?? platformHttpClient();
-  AppReleaseClient get release => releaseClient ?? AppReleaseClient(httpClient: httpClient);
   CognitoAuthClient get auth => authClient ?? CognitoAuthClient(httpClient: httpClient, rotateRefreshTokens: true);
 }
 

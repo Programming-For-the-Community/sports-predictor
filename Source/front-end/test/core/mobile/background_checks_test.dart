@@ -113,12 +113,8 @@ void main() {
   http.Client client({int publishedVersionCode = 47, Map<String, String> scorecards = const {}, int scorecardStatus = 200}) =>
       MockClient((request) async {
         requests.add(request);
-        if (request.method == 'HEAD') {
-          return http.Response('', 200, headers: {
-            'x-amz-meta-version-code': '$publishedVersionCode',
-            'x-amz-meta-version-name': '1.1.0',
-            'x-amz-meta-sha256': 'abc',
-          });
+        if (request.url.path == appReleaseRoute) {
+          return http.Response(jsonEncode({'versionCode': publishedVersionCode, 'versionName': '1.1.0', 'sha256': 'abc'}), 200);
         }
         if (request.url.host.startsWith('cognito-idp')) {
           return http.Response(jsonEncode({'AuthenticationResult': {'AccessToken': 'a2', 'IdToken': 'id-2', 'ExpiresIn': 3600}}), 200);
@@ -135,7 +131,6 @@ void main() {
         clients: BackgroundClients(
           widgetHost: widgets ?? _FakeWidgetHost(),
           httpClient: httpClient,
-          releaseClient: AppReleaseClient(httpClient: httpClient),
           authClient: CognitoAuthClient(httpClient: httpClient),
         ),
         nowUtc: now ?? _wednesdayMorning,
@@ -167,13 +162,29 @@ void main() {
       expect(notifier.shown.where((n) => n.channel == NotificationChannel.appUpdates), hasLength(2));
     });
 
+    test('asks the API as the signed-in user', () async {
+      await run(client(publishedVersionCode: 47));
+
+      final check = requests.firstWhere((r) => r.url.path == appReleaseRoute);
+      expect(check.method, 'GET');
+      expect(check.headers['Authorization'], isNotEmpty);
+      expect(check.url.queryParameters, isEmpty);
+    });
+
+    test('skips the check when signed out', () async {
+      await run(client(publishedVersionCode: 47), tokens: _MemoryTokenStore());
+
+      expect(requests.where((r) => r.url.path == appReleaseRoute), isEmpty);
+      expect(notifier.shown.where((n) => n.channel == NotificationChannel.appUpdates), isEmpty);
+    });
+
     test('respects the app-updates toggle', () async {
       await prefs.setBool('notify_app_updates', false);
 
       await run(client(publishedVersionCode: 47));
 
       expect(notifier.shown.where((n) => n.channel == NotificationChannel.appUpdates), isEmpty);
-      expect(requests.where((r) => r.method == 'HEAD'), isEmpty);
+      expect(requests.where((r) => r.url.path == appReleaseRoute), isEmpty);
     });
   });
 
@@ -192,7 +203,7 @@ void main() {
       final nflRequest = requests.firstWhere((r) => r.url.path == '/nfl/model-performance');
       expect(nflRequest.headers['Authorization'], 'id-token');
       // Only sports whose slot is inside the grace period are fetched.
-      expect(requests.where((r) => r.method == 'GET').map((r) => r.url.pathSegments.first).toSet(), {SportIds.nfl, SportIds.f1});
+      expect(requests.where((r) => r.method == 'GET' && r.url.path != appReleaseRoute).map((r) => r.url.pathSegments.first).toSet(), {SportIds.nfl, SportIds.f1});
     });
 
     test('skips a period it already reported (off-season)', () async {
@@ -273,7 +284,7 @@ void main() {
       final tokens = _MemoryTokenStore(_tokens(expiresIn: Duration.zero));
       final httpClient = MockClient((request) async {
         requests.add(request);
-        if (request.method == 'HEAD') return http.Response('', 404);
+        if (request.url.path == appReleaseRoute) return http.Response('{"error": "No release published"}', 404);
         if (request.url.host.startsWith('cognito-idp')) {
           tokens.value = jsonEncode(
             CognitoTokens(accessToken: 'a', idToken: 'app-rotated', refreshToken: 'r9', expiresAt: DateTime.now().add(const Duration(hours: 1))).toJson(),

@@ -22,13 +22,15 @@ def outcome(event: dict) -> str:
     return "blocked" if event.get("blocked") else "answered"
 
 
-def record(agent: str, sub: str | None, session_id: str | None, payload: dict, event: dict) -> str:
+def record(agent: str, sub: str | None, session_id: str | None, payload: dict, event: dict,
+           origin_verified: bool | None = None) -> str:
     return json.dumps({
         "assistant_turn": True,
         "agent": agent,
         "user_sub": sub,
         "session_id": session_id,
         "outcome": outcome(event),
+        "origin_verified": origin_verified,
         "tools": event.get("sources", []),
         "questions_left": event.get("questions_left"),
         "question": str(payload.get("message") or "")[:2000],

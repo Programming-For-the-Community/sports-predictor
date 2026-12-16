@@ -563,27 +563,33 @@ A usage plan throttles the whole API (all routes, all sports) to a 60 request/se
 
 Production traffic never triggers a browser CORS check (frontend and API share one CloudFront origin). Every route above also has an `OPTIONS` preflight method (`authorization = "NONE"`, mock integration returning `Access-Control-Allow-Origin: *`) purely to support local frontend development, where `flutter run` serves the app from `http://localhost` while still calling the real deployed API cross-origin.
 
-## Android APK (`/app/*`)
+## Android APK (`GET /mobile/release`)
 
-Not an API Gateway route -- CloudFront serves the APK straight from the mobile-releases S3 bucket (`Terraform/s3-mobile-releases.tf`), with no Cognito token, but only to Android user agents: a CloudFront Function (`aws_cloudfront_function.android_only`, `Terraform/cloudfront.tf`) answers `403` to everything else. The Android app sends `User-Agent: SportsPredictor-Android/<versionCode> (Linux; Android)`.
+Signed-in users only (Cognito, like every other route). Served by the app-release Lambda (`Terraform/api-gateway-app-release.tf`, `Source/library/serving/app_release.py`) from the published APK's S3 user metadata in the mobile-releases bucket (`Terraform/s3-mobile-releases.tf`).
 
-### `HEAD /app/sports-predictor.apk`
+### `GET /mobile/release`
 
-How the website's Get app button and the app's update check learn the current release. The object's S3 user metadata comes back as headers:
+How the website's Get app button and the app's update check learn the current release.
 
-| Header | Example | Meaning |
-|---|---|---|
-| `x-amz-meta-version-code` | `47` | Android versionCode; a release is newer when this is higher |
-| `x-amz-meta-version-name` | `1.0.47` | `<major>.<minor>.<versionCode>` |
-| `x-amz-meta-sha256` | `9f2c…` | Checked against the downloaded file before installing |
-| `x-amz-meta-notes` | `Live football now shows who has the ball…` | Short, user-facing release notes (`Source/front-end/RELEASE_NOTES.txt`) |
-| `x-amz-meta-source-hash` | | CI's fingerprint of the app's source, used to skip unchanged builds |
+```json
+{"versionCode": 47, "versionName": "1.0.47", "sha256": "9f2c…", "sizeBytes": 18979225, "notes": "Live football now shows who has the ball…"}
+```
 
-A missing object is CloudFront's `403` page, never a `200`.
+| Field | Meaning |
+|---|---|
+| `versionCode` | Android versionCode; a release is newer when this is higher |
+| `versionName` | `<major>.<minor>.<versionCode>` |
+| `sha256` | Checked against the downloaded file before installing |
+| `sizeBytes` | The APK's size |
+| `notes` | Short, user-facing release notes (`Source/front-end/RELEASE_NOTES.txt`), or `null` |
 
-### `GET /app/sports-predictor.apk?src=web|update&u=<username>`
+`404` when nothing is published.
 
-Downloads the APK. `src` and `u` don't change what's served (CloudFront's cache key ignores the query string) but are recorded in CloudFront's edge logs, which is how the application dashboard's "Android app" widgets attribute downloads to a user and to the website vs. the in-app updater.
+### `GET /mobile/release?src=web|update`
+
+The same body plus `downloadUrl`, a presigned S3 URL for that exact object version (so its bytes always match `sha256`), and `downloadExpiresIn` (300 seconds). The app fetches one right before each download. `src` says where the download started (the website or the in-app updater); each link is logged with the signed-in user, which is what the application dashboard's download widgets count. Any other `src` is a `400`.
+
+CloudFront's old `/app/sports-predictor.apk` path serves Android user agents only while `apk_public_download` is on (`Terraform/variables.tf`), for app builds that predate this route; off, it is a `403`.
 
 
 ## Assistant (`/assistant/*`)
@@ -627,4 +633,6 @@ A missing or invalid token is `401` (the app refreshes the token once and retrie
 | `status` | `questions_left`, `daily_limit`, `favorites` | reply to an `action` |
 | `error` | `code`, `message` | the request stopped; last event |
 
-`error` codes: `unauthorized` (no user or session id), `forbidden` (admin agent without the `admins` group), `empty`, `too_long`, `quota` (the day's questions are used up; they reset at midnight Eastern -- 50 a day by default, 300 for admins), `session_full` (start a new chat), `failed`. `blocked: true` on an answer means a guardrail replaced it with a refusal; it still counts as a question.
+`error` codes: `unauthorized` (no user or session id), `forbidden` (admin agent without the `admins` group), `origin_rejected` (the request didn't come through CloudFront -- see below), `empty`, `too_long`, `quota` (the day's questions are used up; they reset at midnight Eastern -- 50 a day by default, 300 for admins), `session_full` (start a new chat), `failed`. `blocked: true` on an answer means a guardrail replaced it with a refusal; it still counts as a question.
+
+**Through CloudFront only.** CloudFront adds `X-Amzn-Bedrock-AgentCore-Runtime-Custom-Origin-Verify` (a secret) to every request it forwards; the runtimes keep only its SHA-256 (`ASSISTANT_ORIGIN_SECRET_SHA256`) and, with `assistant_require_origin` on (`Terraform/variables.tf`), answer anything without it with `origin_rejected` before the quota, memory or model are touched (`Source/library/assistant/origin.py`). That keeps the WAF rate limits and the US-only restriction from being skipped by calling the runtimes' public endpoint directly. CloudFront's routing function also answers any method but `POST` with `405`.

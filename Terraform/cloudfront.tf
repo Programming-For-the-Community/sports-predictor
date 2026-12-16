@@ -2,10 +2,11 @@
 # origin) and every sport's API (path-routed to API Gateway's shared REST
 # API), both under local.domain.
 #
-# One entry per active sport's API prefix; a path not listed falls through
-# to the frontend's S3 origin instead of reaching API Gateway.
+# One entry per active sport's API prefix, plus mobile (GET /mobile/release,
+# api-gateway-app-release.tf); a path not listed falls through to the
+# frontend's S3 origin instead of reaching API Gateway.
 locals {
-  api_path_prefixes = ["nfl", "ncaafb", "nba", "ncaambb", "pga", "f1", "nhl"]
+  api_path_prefixes = ["nfl", "ncaafb", "nba", "ncaambb", "pga", "f1", "nhl", "mobile"]
 }
 
 # Managed-CachingOptimized only respects an origin's Cache-Control when it
@@ -116,27 +117,37 @@ locals {
   ])
 }
 
-# /app/* (the Android APK) answers Android user agents only: Android
-# browsers name Android in theirs, and the app's own clients send
-# "SportsPredictor (Linux; Android)" (front-end/lib/core/mobile/app_release.dart).
-# Runs at viewer request, ahead of the cache, so every request is checked.
+# /app/* (the Android APK). With var.apk_public_download on, it answers
+# Android user agents (Android browsers name Android in theirs, and older
+# app builds send "SportsPredictor-Android/<code> (Linux; Android)"); off,
+# it answers nobody, and the APK is downloaded only through
+# GET /mobile/release's presigned URLs (api-gateway-app-release.tf). Runs
+# at viewer request, ahead of the cache, so every request is checked.
 resource "aws_cloudfront_function" "android_only" {
   name    = "${var.project}-android-only"
   runtime = "cloudfront-js-2.0"
-  comment = "Serves /app/* to Android user agents only"
+  comment = var.apk_public_download ? "Serves /app/* to Android user agents only" : "Refuses /app/*: the APK downloads via presigned URLs"
   publish = true
-  code    = <<-EOT
+  code = var.apk_public_download ? (<<-EOT
     function handler(event) {
       var ua = event.request.headers['user-agent'];
       if (ua && ua.value.indexOf('Android') !== -1) return event.request;
       return { statusCode: 403, statusDescription: 'Forbidden' };
     }
   EOT
+    ) : (<<-EOT
+    function handler(event) {
+      return { statusCode: 403, statusDescription: 'Forbidden' };
+    }
+  EOT
+  )
 }
 
 # /assistant/predictions and /assistant/admin -> each AgentCore runtime's
 # invocation path on the bedrock-agentcore origin. Anything else under
-# /assistant/ is a 404. The runtimes' own JWT authorizers check the caller.
+# /assistant/ is a 404, and any method but POST a 405 (the behavior has to
+# allow PUT/PATCH/DELETE to allow POST). The runtimes' own JWT authorizers
+# check the caller.
 resource "aws_cloudfront_function" "assistant_route" {
   name    = "${var.project}-assistant-route"
   runtime = "cloudfront-js-2.0"
@@ -151,6 +162,7 @@ resource "aws_cloudfront_function" "assistant_route" {
       var request = event.request;
       var arn = RUNTIMES[request.uri];
       if (!arn) return { statusCode: 404, statusDescription: 'Not Found' };
+      if (request.method !== 'POST') return { statusCode: 405, statusDescription: 'Method Not Allowed', headers: { allow: { value: 'POST' } } };
       request.uri = '/runtimes/' + arn + '/invocations';
       request.querystring = { qualifier: { value: 'DEFAULT' } };
       return request;
@@ -214,6 +226,13 @@ resource "aws_cloudfront_distribution" "main" {
       https_port             = 443
       origin_ssl_protocols   = ["TLSv1.2"]
       origin_read_timeout    = 60
+    }
+
+    # Proves to the runtimes that the request came through this
+    # distribution (agentcore-assistant.tf).
+    custom_header {
+      name  = local.assistant_origin_header
+      value = random_password.assistant_origin_secret.result
     }
   }
 

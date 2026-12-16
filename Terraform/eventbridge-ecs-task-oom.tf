@@ -33,7 +33,9 @@ resource "aws_cloudwatch_event_target" "ecs_task_oom_to_ops_alerts" {
   }
 }
 
-# EventBridge -> SNS needs an explicit publish grant.
+# EventBridge -> SNS needs an explicit publish grant, one per rule; the
+# topic has only this one policy, so eventbridge-apk-published.tf's rule is
+# granted here too.
 resource "aws_sns_topic_policy" "ops_alerts_allow_eventbridge" {
   arn = aws_sns_topic.ops_alerts.arn
 
@@ -48,6 +50,16 @@ resource "aws_sns_topic_policy" "ops_alerts_allow_eventbridge" {
         Resource  = aws_sns_topic.ops_alerts.arn
         Condition = {
           ArnEquals = { "aws:SourceArn" = aws_cloudwatch_event_rule.ecs_task_oom.arn }
+        }
+      },
+      {
+        Sid       = "AllowApkPublishedEventBridgeRule"
+        Effect    = "Allow"
+        Principal = { Service = "events.amazonaws.com" }
+        Action    = "sns:Publish"
+        Resource  = aws_sns_topic.ops_alerts.arn
+        Condition = {
+          ArnEquals = { "aws:SourceArn" = aws_cloudwatch_event_rule.apk_published.arn }
         }
       }
     ]

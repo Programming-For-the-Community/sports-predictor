@@ -20,7 +20,7 @@ Every compute component is either event-triggered (Lambda) or runs only on a sch
 ## Client request path
 
 1. The browser or the Android app sends an HTTPS request to the app's one public domain (Route 53 alias → CloudFront; ACM certs issued in `us-east-1` specifically, since CloudFront requires that regardless of the stack's primary region). CloudFront sits behind a WAF WebACL running AWS's own curated IP-reputation managed rule, and is geo-restricted to a whitelist.
-2. CloudFront routes by path: the default behavior (`/*`) serves the Flutter web build from the frontend S3 bucket; `/app/*` serves the Android APK from the mobile-releases bucket, through a CloudFront Function that answers Android user agents only; seven ordered behaviors (`/{sport}/*`, one per sport) forward instead to API Gateway's own custom regional domain — not the raw `execute-api` hostname, which is disabled entirely so no traffic can bypass CloudFront's TLS 1.2 floor.
+2. CloudFront routes by path: the default behavior (`/*`) serves the Flutter web build from the frontend S3 bucket; `/app/*` serves the Android APK from the mobile-releases bucket to Android user agents only while `apk_public_download` is on, for older app builds; ordered behaviors for `/{sport}/*` (one per sport) and `/mobile/*` forward instead to API Gateway's own custom regional domain — not the raw `execute-api` hostname, which is disabled entirely so no traffic can bypass CloudFront's TLS 1.2 floor.
 3. API Gateway validates the request's JWT against the Cognito User Pool via a built-in `COGNITO_USER_POOLS` authorizer — a local signature/claims check against cached JWKS keys, not a network call to Cognito on every request (API Gateway also caches the authorizer result per-token for 5 minutes on top of that).
 4. API Gateway invokes the shared `predict-read` for every route except `/{sport}/live-scores`, which goes to that sport's `live-scores` Lambda (see the three-Lambda split above). API Gateway never invokes `predict` itself.
 5. `predict-read` answers from the prediction cache in the model-artifacts bucket and the DynamoDB tables: a fresh entry returns 200; a stale one returns 203 with the cached result while it asynchronously invokes the sport's `predict` to refresh it; a missing one returns 202 ("computing") after the same asynchronous invoke, and the app retries. `live-scores` answers from its own S3 cache.
@@ -46,7 +46,7 @@ Infrastructure lives in `Terraform/agentcore-assistant.tf` (runtimes, memory, th
 
 **Request path.**
 1. The panel (`Source/front-end/lib/features/assistant/`) POSTs the question, with the page's sport/event as context, to `/assistant/predictions` or `/assistant/admin` on the app's one domain, carrying the user's Cognito **ID** token, and reads the answer as server-sent events.
-2. CloudFront's `/assistant/*` behavior (never cached) runs a CloudFront Function that maps each path to its runtime's invocation URL; any other `/assistant/` path is a 404. The WAF's `assistant-rate-limit` rule caps requests per IP far below the rest of the app, since every question costs model tokens.
+2. CloudFront's `/assistant/*` behavior (never cached) runs a CloudFront Function that maps each path to its runtime's invocation URL; any other `/assistant/` path is a 404 and any method but POST a 405. CloudFront adds a secret origin header the runtimes check (`library/assistant/origin.py`), so the runtimes' public endpoint can't be called directly to skip the WAF and the US-only restriction. The WAF's `assistant-rate-limit` rule caps requests per IP far below the rest of the app, since every question costs model tokens.
 3. The runtime's own JWT authorizer checks the token against the user pool and both app clients' audiences; the admin runtime also requires `admins` in `cognito:groups`. There's no API Gateway in this path.
 4. The agent runs one turn (`library/assistant/agent_core.py`), streaming `progress` events while tools run, then one `answer` (or `error`) event.
 
@@ -78,7 +78,7 @@ Infrastructure lives in `Terraform/agentcore-assistant.tf` (runtimes, memory, th
 | S3: Raw Data Lake | Every raw upstream API response, exactly as received, forever, partitioned by sport prefix |
 | S3: Model Artifacts | Versioned model binaries, model cards, and training Parquet datasets, partitioned by sport |
 | S3: Frontend | The built Flutter web app, served by CloudFront |
-| S3: Mobile releases | The Android APK as one object, `app/sports-predictor.apk`, versioned (last 5 builds kept). Its user metadata (`version-code`, `version-name`, `sha256`, `source-hash`, `notes`) is the release signal: the website's Get app button and the app's update check both read it with a HEAD request |
+| S3: Mobile releases | The Android APK as one object, `app/sports-predictor.apk`, versioned (last 5 builds kept). Its user metadata (`version-code`, `version-name`, `sha256`, `source-hash`, `notes`) is the release signal: the app-release Lambda (`GET /mobile/release`, signed-in users only) returns it, and hands out 5-minute presigned download URLs pinned to the object version. Only the deploy role may write to the bucket, and every write emails the ops alerts topic |
 | DynamoDB: entities / events / player_game_stats / team_game_stats | The normalized schema every sport adapter writes to and every serving/training job reads from, partitioned by a `sport` key |
 | DynamoDB: predictions | Audit log of every prediction ever served, write-only from each `{sport}-predict`'s perspective |
 | DynamoDB: sport_registry | Drives both orchestrators' fan-out — season window, adapter reference, `training_targets` per sport; all 7 sports registered and active. The assistant reads its sport list from here too |
@@ -106,7 +106,7 @@ The frontend sits at a public URL by design (so it's reachable from anywhere), b
 
 **CloudFront + S3 for the Flutter Web app.** The compiled Flutter app is static and technically loads for anyone who hits the URL, but it's useless without logging in — every data call it makes requires the Cognito token, so an unauthenticated visitor sees a login screen and nothing else.
 
-**The Android APK.** Public under `/app/*` but only to Android user agents (CloudFront Function), and the website only shows its Get app button after sign-in. Like the web build, the APK is useless without a login. Google's developer verification for sideloaded apps applies to it (US enforcement from 2027).
+**The Android APK.** Downloadable only by signed-in users, through `GET /mobile/release`'s presigned URLs (the old public `/app/*` path stays open to Android user agents only until `apk_public_download` is turned off). CI publishes only an APK signed by the pinned release certificate. Like the web build, the APK is useless without a login. Google's developer verification for sideloaded apps applies to it (US enforcement from 2027).
 
 **WAF.** A WebACL in front of CloudFront runs AWS's own curated IP-reputation managed rule, blocking known-malicious IPs before they ever reach an origin — layered on top of, not instead of, the auth requirement above. Its `assistant-rate-limit` rule adds a much lower per-IP cap on `/assistant/*`.
 

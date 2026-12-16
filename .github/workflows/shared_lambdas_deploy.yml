@@ -49,6 +49,11 @@ on:
         required: false
         type: string
         default: 'sports-predictor-model-performance'
+      app_release_function_name:
+        description: 'app-release Lambda function name (from Terraform output app_release_function_name)'
+        required: false
+        type: string
+        default: 'sports-predictor-app-release'
   workflow_call:
     inputs: *inputs
 
@@ -157,3 +162,20 @@ jobs:
     with:
       function_name: ${{ inputs.model_performance_function_name || 'sports-predictor-model-performance' }}
       artifact_name: ${{ needs.build_model_performance.outputs.artifact_name }}
+
+  build_app_release:
+    name: Build app-release Lambda
+    uses: ./.github/workflows/python_lambda_build.yml
+    with:
+      function_name: ${{ inputs.app_release_function_name || 'sports-predictor-app-release' }}
+      handler_dir: 'Source/aws-lambdas/shared/app-release'
+      library_path: 'Source/library'
+
+  deploy_app_release:
+    name: Deploy app-release Lambda
+    needs: build_app_release
+    uses: ./.github/workflows/python_lambda_deploy.yml
+    secrets: inherit
+    with:
+      function_name: ${{ inputs.app_release_function_name || 'sports-predictor-app-release' }}
+      artifact_name: ${{ needs.build_app_release.outputs.artifact_name }}

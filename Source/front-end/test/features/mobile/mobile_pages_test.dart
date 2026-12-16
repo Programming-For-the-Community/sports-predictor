@@ -26,13 +26,21 @@ import 'package:front_end/features/mobile/widget_setup_page.dart';
 
 import '../../support/api_client_test_support.dart';
 
-const _release = {
-  'x-amz-meta-version-code': '47',
-  'x-amz-meta-version-name': '1.1.0',
-  'x-amz-meta-sha256': 'abc123def456',
-  'x-amz-meta-notes': 'Faster startup',
-  'content-length': '18979225',
+const _release = <String, Object?>{
+  'versionCode': 47,
+  'versionName': '1.1.0',
+  'sha256': 'abc123def456',
+  'notes': 'Faster startup',
+  'sizeBytes': 18979225,
 };
+
+/// GET /mobile/release, faked: the release, plus a download URL when
+/// [downloadUrl] is set and the call asks for one (?src=).
+AppReleaseClient _releaseClient(Map<String, Object?> release, {String? downloadUrl, List<Map<String, String>?>? calls}) =>
+    AppReleaseClient(get: (path, {queryParameters}) async {
+      calls?.add(queryParameters);
+      return {...release, if (queryParameters?['src'] != null && downloadUrl != null) 'downloadUrl': downloadUrl};
+    });
 
 class _QuietNotifier extends DeviceNotifier {
   var permissionRequests = 0;
@@ -43,13 +51,11 @@ class _QuietNotifier extends DeviceNotifier {
 
 class _FakeInstaller implements AppUpdateInstaller {
   final controller = StreamController<OtaEvent>();
-  AppRelease? installed;
-  String? username;
+  var installs = 0;
 
   @override
-  Stream<OtaEvent> install(AppRelease release, {String? username}) {
-    installed = release;
-    this.username = username;
+  Stream<OtaEvent> install() {
+    installs++;
     return controller.stream;
   }
 }
@@ -81,14 +87,21 @@ class _FakeWidgetHost implements WidgetHost {
   }
 }
 
-List<Override> _overrides({required AppShell shell, Map<String, String> releaseHeaders = _release, int installedCode = 41, DeviceNotifier? notifier}) => [
+List<Override> _overrides({
+  required AppShell shell,
+  Map<String, Object?> release = _release,
+  AppReleaseClient? releaseClient,
+  int installedCode = 41,
+  DeviceNotifier? notifier,
+}) =>
+    [
       appShellProvider.overrideWithValue(shell),
       authRepositoryProvider.overrideWith(
         (ref) => AuthRepository(authClient: CognitoAuthClient(httpClient: MockClient((r) async => http.Response('{}', 200)))),
       ),
       liveScoresProvider.overrideWith((ref, sport) async => const {}),
       pgaLiveScoresProvider.overrideWith((ref, sport) async => const {}),
-      appReleaseClientProvider.overrideWithValue(AppReleaseClient(httpClient: MockClient((r) async => http.Response('', 200, headers: releaseHeaders)))),
+      appReleaseClientProvider.overrideWithValue(releaseClient ?? _releaseClient(release)),
       installedVersionProvider.overrideWith((ref) async => InstalledVersion(versionCode: installedCode, versionName: '1.0.0')),
       deviceNotifierProvider.overrideWithValue(notifier ?? _QuietNotifier()),
     ];
@@ -115,8 +128,21 @@ void main() {
       expect(find.text('Download APK · 18.1 MB'), findsOneWidget);
     });
 
+    testWidgets('Download asks for a web download link and says so when none comes back', (tester) async {
+      final calls = <Map<String, String>?>[];
+      await _pump(tester, const HomePage(), _overrides(shell: AppShell.androidBrowser, releaseClient: _releaseClient(_release, calls: calls)));
+
+      await tester.tap(find.text('Get app'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Download APK · 18.1 MB'));
+      await tester.pumpAndSettle();
+
+      expect(calls.last, {'src': 'web'});
+      expect(find.text("Couldn't start the download. Try again."), findsOneWidget);
+    });
+
     testWidgets('shows no button when no APK is published', (tester) async {
-      await _pump(tester, const HomePage(), _overrides(shell: AppShell.androidBrowser, releaseHeaders: const {}));
+      await _pump(tester, const HomePage(), _overrides(shell: AppShell.androidBrowser, release: const {}));
 
       expect(find.text('Get app'), findsNothing);
     });
@@ -185,9 +211,7 @@ void main() {
       await tester.pump();
       installer.controller.add(OtaEvent(OtaStatus.DOWNLOADING, '50'));
       await tester.pump();
-      expect(installer.installed?.versionCode, 47);
-      // Signed out in this test, so the download isn't tagged with a user.
-      expect(installer.username, isNull);
+      expect(installer.installs, 1);
       expect(find.text('Downloading… 9.1 MB / 18.1 MB'), findsOneWidget);
 
       installer.controller.add(OtaEvent(OtaStatus.INSTALLING, null));

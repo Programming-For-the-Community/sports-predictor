@@ -35,11 +35,7 @@ void main() {
           overrides: [
             appShellProvider.overrideWithValue(AppShell.androidBrowser),
             appReleaseClientProvider.overrideWithValue(AppReleaseClient(
-              httpClient: MockClient((r) async => http.Response('', 200, headers: {
-                    'x-amz-meta-version-code': '2',
-                    'x-amz-meta-version-name': '1.0.0',
-                    'x-amz-meta-sha256': 'abc',
-                  })),
+              get: (path, {queryParameters}) async => {'versionCode': 2, 'versionName': '1.0.0', 'sha256': 'abc'},
             )),
             authRepositoryProvider.overrideWith(
               (ref) => AuthRepository(authClient: CognitoAuthClient(httpClient: MockClient((r) async => http.Response('{}', 200)))),

@@ -456,6 +456,15 @@ resource "aws_api_gateway_deployment" "main" {
       sha1(jsonencode(values(aws_api_gateway_method.model_performance_cors)[*].id)),
       sha1(jsonencode(values(aws_api_gateway_integration.model_performance_cors)[*].id)),
       sha1(jsonencode(values(aws_api_gateway_integration_response.model_performance_cors)[*].id)),
+      # GET /mobile/release, declared in api-gateway-app-release.tf
+      aws_api_gateway_resource.mobile.id,
+      aws_api_gateway_resource.mobile_release.id,
+      aws_api_gateway_method.mobile_release.id,
+      aws_api_gateway_integration.mobile_release.id,
+      aws_api_gateway_integration.mobile_release.uri,
+      aws_api_gateway_method.mobile_release_cors.id,
+      aws_api_gateway_integration.mobile_release_cors.id,
+      aws_api_gateway_integration_response.mobile_release_cors.id,
     ]))
   }
 

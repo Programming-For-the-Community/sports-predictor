@@ -13,7 +13,8 @@
 #
 # Needs these repository secrets (see Source/front-end/android/README.md):
 # ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD;
-# and the repository variable ANDROID_KEY_ALIAS.
+# and the repository variables ANDROID_KEY_ALIAS and
+# ANDROID_SIGNING_CERT_SHA256.
 
 name: Mobile Hosting
 
@@ -201,6 +202,32 @@ jobs:
             --dart-define=ANDROID_APP=true \
             --dart-define=cronetHttpNoPlay=true \
             --dart-define=APP_VERSION_CODE="$VERSION_CODE"
+
+      # The APK must carry exactly one signer, the release key whose
+      # certificate SHA-256 is pinned in ANDROID_SIGNING_CERT_SHA256, so a
+      # build signed with any other key (a debug key, a swapped keystore
+      # secret) is never published. Lowercase hex, no colons -- see
+      # Source/front-end/android/README.md for how to read it off the keystore.
+      - name: Verify APK signer
+        if: steps.version.outputs.released == 'true'
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+        run: |
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Repository variable ANDROID_SIGNING_CERT_SHA256 is not set -- see Source/front-end/android/README.md"
+            exit 1
+          fi
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          apk=Source/front-end/build/app/outputs/flutter-apk/app-release.apk
+          certs="$("$build_tools/apksigner" verify --min-sdk-version 24 --print-certs "$apk")"
+          signers="$(echo "$certs" | grep -c 'certificate SHA-256 digest:' || true)"
+          actual="$(echo "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | tr -d ': ' | tr 'A-F' 'a-f')"
+          expected="$(echo "$EXPECTED_CERT_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')"
+          if [ "$signers" != "1" ] || [ "$actual" != "$expected" ]; then
+            echo "::error::APK signer certificate $actual ($signers signer(s)) does not match ANDROID_SIGNING_CERT_SHA256"
+            exit 1
+          fi
+          echo "APK signed by the pinned release certificate $actual"
 
       - name: Describe release
         if: steps.version.outputs.released == 'true'

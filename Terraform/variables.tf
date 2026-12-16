@@ -168,6 +168,20 @@ variable "assistant_temperature" {
   }
 }
 
+variable "apk_public_download" {
+  description = "Whether CloudFront's /app/* still serves the APK to any Android user agent (cloudfront.tf). Turn off once every install uses GET /mobile/release, which only signed-in users can call."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "assistant_require_origin" {
+  description = "Whether the assistant runtimes reject requests that lack CloudFront's origin header (agentcore-assistant.tf). Off, each turn line records whether the header matched."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "assistant_daily_limit_public" {
   description = "Questions each user may ask the public assistant per US Eastern day."
   type        = number

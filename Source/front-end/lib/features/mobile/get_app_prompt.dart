@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/auth/auth_repository.dart';
 import '../../core/mobile/app_release.dart';
 import '../../core/mobile/app_updates.dart';
 import '../../core/theme/app_colors.dart';
@@ -74,10 +73,14 @@ class _InstallSheet extends ConsumerWidget {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: () {
-                  final auth = ref.read(authRepositoryProvider);
-                  final username = auth is AuthAuthenticated ? auth.tokens.username : null;
-                  launchUrl(Uri.parse(appDownloadUrl(source: DownloadSource.web, username: username)), webOnlyWindowName: '_self');
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.maybeOf(context);
+                  final link = await ref.read(appReleaseClientProvider).downloadLink(DownloadSource.web);
+                  if (link == null) {
+                    messenger?.showSnackBar(const SnackBar(content: Text("Couldn't start the download. Try again.")));
+                    return;
+                  }
+                  await launchUrl(Uri.parse(link.downloadUrl!), webOnlyWindowName: '_self');
                 },
                 child: Text('Download APK$size'),
               ),

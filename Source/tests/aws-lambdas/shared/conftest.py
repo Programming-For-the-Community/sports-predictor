@@ -38,6 +38,7 @@ os.environ.setdefault("EVENTS_TABLE_NAME", "events")
 os.environ.setdefault("ASSISTANT_TABLE_NAME", "assistant")
 os.environ.setdefault("TRAINING_STATE_MACHINE_ARN", "arn:aws:states:us-east-2:123456789012:stateMachine:training")
 os.environ.setdefault("COST_EXPLORER_REGION", "us-east-1")
+os.environ.setdefault("MOBILE_RELEASES_BUCKET_NAME", "mobile-releases")
 
 _load_handler("shared_season_gate", "aws-lambdas/shared/season-gate/handler.py")
 _load_handler("shared_cloudwatch_geo_widget", "aws-lambdas/shared/cloudwatch-geo-widget/handler.py")
@@ -49,6 +50,7 @@ _load_handler("shared_assistant_cost_snapshot", "aws-lambdas/shared/assistant-co
 _load_handler("shared_assistant_traffic_aggregate", "aws-lambdas/shared/assistant-traffic-aggregate/handler.py")
 _load_handler("shared_assistant_public_tools", "aws-lambdas/shared/assistant-public-tools/handler.py")
 _load_handler("shared_assistant_admin_tools", "aws-lambdas/shared/assistant-admin-tools/handler.py")
+_load_handler("shared_app_release", "aws-lambdas/shared/app-release/handler.py")
 
 
 @pytest.fixture(autouse=True)

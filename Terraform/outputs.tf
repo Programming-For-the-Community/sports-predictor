@@ -85,6 +85,11 @@ output "prediction_scheduler_function_name" {
   value       = aws_lambda_function.prediction_scheduler.function_name
 }
 
+output "app_release_function_name" {
+  description = "Shared app-release Lambda function name -- passed to shared_lambdas_deploy workflow for `aws lambda update-function-code`"
+  value       = aws_lambda_function.app_release.function_name
+}
+
 output "model_performance_function_name" {
   description = "Shared model-performance Lambda function name -- passed to shared_lambdas_deploy workflow for `aws lambda update-function-code`"
   value       = aws_lambda_function.model_performance.function_name

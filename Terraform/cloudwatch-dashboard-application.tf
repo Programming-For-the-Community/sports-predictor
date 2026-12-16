@@ -17,17 +17,17 @@ locals {
   # viewer_analytics_log_group_names directly instead.
   viewer_analytics_log_sources = join(" | ", [for lg in local.viewer_analytics_log_group_names : "SOURCE '${lg}'"])
 
-  # APK downloads in CloudFront's edge logs: GET (HEAD is the app's update
-  # check) of the APK, full (200) or ranged (206). Android's downloader can
-  # fetch one file in several ranged requests, so widgets count distinct
-  # client IPs, not requests. `src`/`u` are the query string the website and
-  # in-app updater add (front-end/lib/core/mobile/app_release.dart's
-  # appDownloadUrl) -- CloudFront ignores them when serving but logs them.
+  # APK downloads: one `app_download` line per presigned download link the
+  # app-release Lambda hands out (Source/library/serving/app_release.py),
+  # with the signed-in user and where the download started (src=web from
+  # the website, update from the in-app updater).
   apk_download_filter = <<-QUERY
-    SOURCE '${aws_cloudwatch_log_group.cloudfront_edge_access_logs.name}'
-    | filter `cs-uri-stem` = "/app/sports-predictor.apk" and `cs-method` = "GET" and (`sc-status` = "200" or `sc-status` = "206")
-    | parse `cs-uri-query` /src=(?<source>[a-z]+)/
-    | parse `cs-uri-query` /u=(?<downloader>[^&]+)/
+    SOURCE '${aws_cloudwatch_log_group.app_release.name}'
+    | filter @message like /app_download /
+    | parse @message '"src": "*"' as source
+    | parse @message '"username": "*"' as downloader
+    | parse @message '"country": "*"' as country
+    | parse @message '"user_agent": "*"' as user_agent
   QUERY
 
   # predict-read requests from the Android app, whose User-Agent is
@@ -485,12 +485,12 @@ resource "aws_cloudwatch_dashboard" "application" {
         width  = 12
         height = 6
         properties = {
-          region = local.cloudfront_edge_logs_region
+          region = var.region
           title  = "APK downloads per day (website vs in-app update)"
           view   = "bar"
           query  = <<-QUERY
             ${local.apk_download_filter}
-            | stats count_distinct(`c-ip`) as downloads by bin(1d), source
+            | stats count(*) as downloads by bin(1d), source
           QUERY
         }
       },
@@ -501,12 +501,12 @@ resource "aws_cloudwatch_dashboard" "application" {
         width  = 12
         height = 6
         properties = {
-          region = local.cloudfront_edge_logs_region
+          region = var.region
           title  = "APK downloads by user"
           view   = "table"
           query  = <<-QUERY
             ${local.apk_download_filter}
-            | stats count_distinct(`c-ip`) as devices, latest(source) as last_source, max(@timestamp) as last_download by downloader
+            | stats count(*) as downloads, latest(source) as last_source, max(@timestamp) as last_download by downloader
             | sort last_download desc
             | limit 25
           QUERY
@@ -519,12 +519,12 @@ resource "aws_cloudwatch_dashboard" "application" {
         width  = 24
         height = 7
         properties = {
-          region = local.cloudfront_edge_logs_region
+          region = var.region
           title  = "Recent APK downloads"
           view   = "table"
           query  = <<-QUERY
             ${local.apk_download_filter}
-            | display date, time, downloader, source, `c-country`, `sc-status`, `cs(User-Agent)`
+            | display @timestamp, downloader, source, country, user_agent
             | sort @timestamp desc
             | limit 50
           QUERY

@@ -80,6 +80,21 @@ locals {
   })
 }
 
+# CloudFront sends this header and secret on every request to the assistant
+# origin (cloudfront.tf); the runtimes hold only its SHA-256 and reject a
+# request without it (Source/library/assistant/origin.py), so the WAF's
+# rate limits and the geo restriction can't be skipped by calling the
+# runtimes' public endpoint directly. AgentCore forwards a custom header to
+# the container only when its name has this prefix and it is allowlisted.
+resource "random_password" "assistant_origin_secret" {
+  length  = 48
+  special = false
+}
+
+locals {
+  assistant_origin_header = "X-Amzn-Bedrock-AgentCore-Runtime-Custom-Origin-Verify"
+}
+
 # Daily question counters (TTL'd) and saved favourite teams, keyed by the
 # caller's Cognito sub -- Source/library/assistant/user_store.py.
 resource "aws_dynamodb_table" "assistant" {
@@ -177,9 +192,10 @@ resource "awscc_bedrockagentcore_runtime" "assistant" {
     }
   }
 
-  # The agent reads the caller's sub (and groups) from the verified token.
+  # The agent reads the caller's sub (and groups) from the verified token,
+  # and checks CloudFront's origin header.
   request_header_configuration = {
-    request_header_allowlist = ["Authorization"]
+    request_header_allowlist = ["Authorization", local.assistant_origin_header]
   }
 
   lifecycle_configuration = {
@@ -193,6 +209,8 @@ resource "awscc_bedrockagentcore_runtime" "assistant" {
     UNIFIED_TRACES_DESTINATION_ENABLED = "true"
     ASSISTANT_PROFILE                  = each.key
     ASSISTANT_DAILY_LIMIT              = local.assistant_daily_limits[each.key]
+    ASSISTANT_ORIGIN_SECRET_SHA256     = sha256(random_password.assistant_origin_secret.result)
+    ASSISTANT_REQUIRE_ORIGIN           = tostring(var.assistant_require_origin)
     ASSISTANT_TABLE_NAME               = aws_dynamodb_table.assistant.name
     SPORT_REGISTRY_TABLE_NAME          = aws_dynamodb_table.sport_registry.name
     MEMORY_ID                          = awscc_bedrockagentcore_memory.assistant[each.key].memory_id
