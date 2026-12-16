@@ -47,7 +47,8 @@ class TestMarginFormulas:
 class TestSportElo:
     def test_basketball_uses_the_power_formula_and_a_bigger_home_edge(self):
         nba, nfl = elo.params_for("nba"), elo.params_for("nfl")
-        assert nba.mov_formula == MOV_POWER and nfl.mov_formula == MOV_LOG
+        assert nba.mov_formula == MOV_POWER
+        assert nfl.mov_formula == MOV_LOG
         assert nba.home_advantage > nfl.home_advantage
 
     def test_sport_elo_ratings_matches_compute_elo_ratings_with_the_sports_constants(self):

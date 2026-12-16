@@ -75,8 +75,9 @@ NARROW_IT = (f"A table in that answer has more than {MAX_TABLE_COLUMNS} columns,
 _ASKS_FOR_COLUMNS = re.compile(r"\bcolumns?\b", re.IGNORECASE)
 
 # A table of label/value pairs ("Metric | Value") mixing different things.
-_PAIR_TABLE = re.compile(r"^\s*\|\s*(metric|item|category|measure|field|stat(istic)?|detail|key)\s*\|\s*(value|details?|figure|result|amount)\s*\|\s*$",
-                         re.IGNORECASE | re.MULTILINE)
+_TABLE_ROW = re.compile(r"^[ \t]*\|(.*)\|[ \t]*$", re.MULTILINE)
+_PAIR_LABELS = frozenset({"metric", "item", "category", "measure", "field", "stat", "statistic", "detail", "key"})
+_PAIR_VALUES = frozenset({"value", "detail", "details", "figure", "result", "amount"})
 SPLIT_IT = ("That answer has a Metric | Value table mixing different kinds of figures. Rewrite it: a one-line headline, then one table per kind "
             "of row with a column per field and units in the headers (for a ranked list: Rank | Country | Blocks). Keep every figure exactly as the tools gave it.")
 
@@ -163,10 +164,23 @@ def sent_back_reason(reminder: str) -> str:
     return "times" if reminder.startswith(TIME_IT.split("{")[0]) else "unsourced_figures"
 
 
+def _has_pair_table(answer: str) -> bool:
+    for row in _TABLE_ROW.finditer(answer):
+        cells = [cell.strip().lower() for cell in row.group(1).split("|")]
+        if len(cells) == 2 and cells[0] in _PAIR_LABELS and cells[1] in _PAIR_VALUES:
+            return True
+    return False
+
+
 def _unbacked(answer: str, turn: _Turn) -> tuple[str, str | None] | None:
     """(reminder, fallback) when the answer claims what this turn didn't do,
     or is laid out in a way the chat can't read; a None fallback keeps the
     answer. Results carried from the previous answer back a reformat."""
+    return _unbacked_claim(answer, turn) or _unsourced(answer, turn) or _unreadable(answer, turn)
+
+
+def _unbacked_claim(answer: str, turn: _Turn) -> tuple[str, str] | None:
+    """A save, figure or promise this turn's tools didn't back."""
     if (_SAVED.search(answer) or _SAVED_LINE.search(answer)) and not (FAVORITE_TOOL_NAMES | PREFERENCE_TOOL_NAMES) & set(turn.sources):
         return SAVE_IT, UNSAVED_MESSAGE
     backed = bool(turn.sources or turn.carried)
@@ -175,16 +189,27 @@ def _unbacked(answer: str, turn: _Turn) -> tuple[str, str | None] | None:
     # A promise with no figures is unfinished, whatever ran before it.
     if _PROMISE.search(answer) and (not turn.sources or not any(ch.isdigit() for ch in answer)):
         return ACT_NOW, UNFINISHED_MESSAGE
+    return None
+
+
+def _unsourced(answer: str, turn: _Turn) -> tuple[str, str | None] | None:
+    """Figures or tip-off times the tool results don't contain."""
     outputs = turn.tool_outputs + turn.carried
-    if outputs:
-        checked = _checked(answer)
-        missing = unsourced_figures(answer, outputs)
-        if len(missing) >= MIN_UNSOURCED and len(missing) > MAX_UNSOURCED_SHARE * len(checked):
-            return _source_it(missing), UNVERIFIED_MESSAGE
-        times = unsourced_times(answer, outputs)
-        if times:
-            return TIME_IT.format(times=", ".join(times)), None
-    if _PAIR_TABLE.search(answer):
+    if not outputs:
+        return None
+    checked = _checked(answer)
+    missing = unsourced_figures(answer, outputs)
+    if len(missing) >= MIN_UNSOURCED and len(missing) > MAX_UNSOURCED_SHARE * len(checked):
+        return _source_it(missing), UNVERIFIED_MESSAGE
+    times = unsourced_times(answer, outputs)
+    if times:
+        return TIME_IT.format(times=", ".join(times)), None
+    return None
+
+
+def _unreadable(answer: str, turn: _Turn) -> tuple[str, None] | None:
+    """A table laid out in a way the chat window can't read."""
+    if _has_pair_table(answer):
         return SPLIT_IT, None
     if widest_table(answer) > MAX_TABLE_COLUMNS and not _ASKS_FOR_COLUMNS.search(turn.question):
         return NARROW_IT, None
@@ -415,27 +440,36 @@ def _run_calls(profile: Profile, clients: Clients, turn: _Turn, calls: list, out
     for call in run:
         yield {"type": "progress", "tool": call.name}
     spans = {call.id: gen_ai_spans.start_tool(clients.tracer, turn.span, call) for call in run}
+    outcomes = _outcomes(profile, clients, turn, run)
+    results = [_record_outcome(turn, call, outcomes[call.id], spans[call.id]) for call in run]
+    return results + [_not_run(call, NOT_RUN_STEP_FULL) for call in extra]
+
+
+def _outcomes(profile: Profile, clients: Clients, turn: _Turn, run: list) -> dict[str, dict]:
+    """Each call's outcome by id: lookups in parallel, then writes in order."""
     lookups = [call for call in run if call.name not in _SEQUENTIAL_TOOLS]
     outcomes: dict[str, dict] = {}
-    with ThreadPoolExecutor(max_workers=max(1, min(settings.parallel_tools, len(lookups) or 1))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(profile.settings.parallel_tools, len(lookups) or 1))) as pool:
         for call, outcome in zip(lookups, pool.map(lambda c: _one_call(profile, clients, turn, c), lookups)):
             outcomes[call.id] = outcome
     for call in run:
         if call.id not in outcomes:
             outcomes[call.id] = _one_call(profile, clients, turn, call)
-    results = []
-    for call in run:
-        outcome = outcomes[call.id]
-        turn.sources.append(call.name)
-        body = json.dumps(outcome.get("result") if outcome.get("ok") else {"error": outcome.get("error")})
-        gen_ai_spans.end_tool(spans[call.id], body, bool(outcome.get("ok")))
-        turn.tool_outputs.append(body)
-        if not outcome.get("ok"):
-            turn.failed_tools.append(call.name)
-        if outcome.get("ok") and call.name not in _SEQUENTIAL_TOOLS:
-            turn.results.append({"tool": call.name, "input": call.input or {}, "output": body})
-        results.append({"type": "tool_result", "tool_use_id": call.id, "content": body, "is_error": not outcome.get("ok")})
-    return results + [_not_run(call, NOT_RUN_STEP_FULL) for call in extra]
+    return outcomes
+
+
+def _record_outcome(turn: _Turn, call, outcome: dict, span) -> dict:
+    """Records one call's outcome on the turn and its span; returns its tool_result block."""
+    ok = bool(outcome.get("ok"))
+    turn.sources.append(call.name)
+    body = json.dumps(outcome.get("result") if ok else {"error": outcome.get("error")})
+    gen_ai_spans.end_tool(span, body, ok)
+    turn.tool_outputs.append(body)
+    if not ok:
+        turn.failed_tools.append(call.name)
+    elif call.name not in _SEQUENTIAL_TOOLS:
+        turn.results.append({"tool": call.name, "input": call.input or {}, "output": body})
+    return {"type": "tool_result", "tool_use_id": call.id, "content": body, "is_error": not ok}
 
 
 def _call_model(clients: Clients, turn: _Turn, request: dict):
@@ -457,15 +491,7 @@ def _model_loop(profile: Profile, clients: Clients, turn: _Turn, messages: list[
     """Yields progress events; returns the answer text. Tool names and their
     JSON results are recorded on the turn."""
     settings = profile.settings
-    request = {
-        "model": settings.model_id, "max_tokens": settings.max_tokens,
-        "system": [{"type": "text", "text": profile.system, "cache_control": {"type": "ephemeral"}}] + preferences_system_block(stated or []),
-        "tools": anthropic_tools(profile.tool_names, clients.sports()),
-        "messages": messages,
-    }
-    # Effort is left out for models without it (ASSISTANT_EFFORT empty).
-    if settings.effort:
-        request["output_config"] = {"effort": settings.effort}
+    request = _model_request(profile, clients, messages, stated)
     sent_back = False
     steps = 0
     # Each step, then the answer, one sent-back retry and one answer once out of steps.
@@ -483,15 +509,7 @@ def _model_loop(profile: Profile, clients: Clients, turn: _Turn, messages: list[
                 turn.fell_back = unbacked[1] is not None
                 return unbacked[1] or answer
             sent_back = True
-            turn.sent_back = sent_back_reason(unbacked[0])
-            messages.append({"role": "assistant", "content": response.content})
-            messages.append({"role": "user", "content": unbacked[0]})
-            # A reply copying earlier answers' wording keeps skipping the call:
-            # the retry must make one.
-            # Unsourced figures with no lookup this turn came from earlier
-            # results that don't cover the question.
-            if unbacked[0] in NEEDS_A_CALL or (unbacked[1] == UNVERIFIED_MESSAGE and not turn.sources):
-                request["tool_choice"] = {"type": "any"}
+            _send_back(turn, request, response.content, unbacked)
             continue
         request.pop("tool_choice", None)
         if steps > settings.max_steps:
@@ -504,6 +522,34 @@ def _model_loop(profile: Profile, clients: Clients, turn: _Turn, messages: list[
         results = yield from _run_calls(profile, clients, turn, calls, out_of_steps)
         messages.append({"role": "user", "content": results})
     return None
+
+
+def _model_request(profile: Profile, clients: Clients, messages: list[dict], stated: list[str] | None) -> dict:
+    settings = profile.settings
+    request = {
+        "model": settings.model_id, "max_tokens": settings.max_tokens,
+        "system": [{"type": "text", "text": profile.system, "cache_control": {"type": "ephemeral"}}] + preferences_system_block(stated or []),
+        "tools": anthropic_tools(profile.tool_names, clients.sports()),
+        "messages": messages,
+    }
+    # Effort is left out for models without it (ASSISTANT_EFFORT empty).
+    if settings.effort:
+        request["output_config"] = {"effort": settings.effort}
+    return request
+
+
+def _send_back(turn: _Turn, request: dict, content, unbacked: tuple[str, str | None]) -> None:
+    """Sends the answer back once with the reminder."""
+    reminder, fallback = unbacked
+    turn.sent_back = sent_back_reason(reminder)
+    request["messages"].append({"role": "assistant", "content": content})
+    request["messages"].append({"role": "user", "content": reminder})
+    # A reply copying earlier answers' wording keeps skipping the call:
+    # the retry must make one.
+    # Unsourced figures with no lookup this turn came from earlier
+    # results that don't cover the question.
+    if reminder in NEEDS_A_CALL or (fallback == UNVERIFIED_MESSAGE and not turn.sources):
+        request["tool_choice"] = {"type": "any"}
 
 
 def _guard(clients: Clients, source: str, text: str, grounding: list[str] | None = None, query: str | None = None) -> tuple[bool, str]:
@@ -553,13 +599,9 @@ def handle(profile: Profile, clients: Clients, payload: dict, authorization: str
         yield stop
         return
 
-    # Today's date with every question: models only know roughly when their
-    # training ended, so "this week" or "last month" needs it.
-    hints = _context_note(profile, _favorites_of(profile, clients, sub) or {}, clients.sports(), payload.get("sport"), payload.get("event_id"))
-    note = f"Today is {_today_note(clients.today(), clients.utc_today())}. {hints}".strip()
+    note = _turn_note(profile, clients, sub, payload)
     carried = covering(history.carried(past.results), question, clients.sports())
-    user_text = f"{question}\n\n<context>{note}</context>" + (f"\n\n{_carried_note(carried)}" if carried else "")
-    messages = past.messages[-2 * profile.settings.history_turns:] + [{"role": "user", "content": user_text}]
+    messages = past.messages[-2 * profile.settings.history_turns:] + [{"role": "user", "content": _user_text(question, note, carried)}]
     turn = _Turn(sub, gen_ai_spans.start_turn(clients.tracer, f"assistant_{profile.name}", session_id, question), question,
                  carried=[r["output"] for r in carried], context=note)
     try:
@@ -571,6 +613,27 @@ def handle(profile: Profile, clients: Clients, payload: dict, authorization: str
         yield _error("failed", FAILED_MESSAGE)
         return
 
+    yield _finish(profile, clients, turn, session_id, answer, carried, questions_left)
+
+
+def _turn_note(profile: Profile, clients: Clients, sub: str, payload: dict) -> str:
+    # Today's date with every question: models only know roughly when their
+    # training ended, so "this week" or "last month" needs it.
+    hints = _context_note(profile, _favorites_of(profile, clients, sub) or {}, clients.sports(), payload.get("sport"), payload.get("event_id"))
+    return f"Today is {_today_note(clients.today(), clients.utc_today())}. {hints}".strip()
+
+
+def _user_text(question: str, note: str, carried: list[dict]) -> str:
+    text = f"{question}\n\n<context>{note}</context>"
+    if carried:
+        text += f"\n\n{_carried_note(carried)}"
+    return text
+
+
+def _finish(profile: Profile, clients: Clients, turn: _Turn, session_id: str | None, answer: str | None,
+            carried: list[dict], questions_left: int) -> dict:
+    """Guards and saves the answer, counts the turn; returns the answer event."""
+    sub, question = turn.sub, turn.question
     grounding = turn.tool_outputs if (clients.grounding and turn.tool_outputs) else None
     blocked, answer = _guard(clients, "OUTPUT", answer or FAILED_MESSAGE, grounding, question)
     gen_ai_spans.end_turn(turn.span, answer)
@@ -578,7 +641,7 @@ def handle(profile: Profile, clients: Clients, payload: dict, authorization: str
         # A reformat with no new lookups keeps offering the same data.
         history.save(clients.memory, clients.memory_id, sub, session_id, question, answer, turn.results or carried)
     _count(profile, clients, sub, "blocked" if blocked else "answered", turn)
-    yield {
+    return {
         "type": "answer", "text": answer, "sources": sorted(set(turn.sources)), "questions_left": questions_left,
         "blocked": blocked, "favorites": _favorites_of(profile, clients, sub), "metrics": turn.metrics(),
     }

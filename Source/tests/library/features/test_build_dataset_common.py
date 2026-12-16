@@ -85,7 +85,8 @@ class TestBuildTeamEventRows:
         assert rows == [{"event_key": "E1"}, {"event_key": "E2"}]
         assert calls[1]["home_team_box_stats"] == []
         [paired] = calls[1]["away_team_box_stats"]
-        assert paired["event_key"] == "E1" and paired["team_id"] == "A"
+        assert paired["event_key"] == "E1"
+        assert paired["team_id"] == "A"
         assert paired["stat_line"] == {"yds": 300}
         assert paired["opponent_stat_line"] == {}
 

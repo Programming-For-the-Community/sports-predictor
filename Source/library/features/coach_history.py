@@ -172,9 +172,10 @@ def live_coach_columns(events: list[dict], event: dict, resolve: CoachResolver) 
     return ledger.columns(*_side_coaches(event, home, away, resolve), home["entity_id"], away["entity_id"], event.get("season"))
 
 
-def event_coach_id(event: dict, side: str, team_id: str) -> str | None:
+def event_coach_id(event: dict, side: str, _team_id: str) -> str | None:
     """The coach ingest stored on the event itself (pre-game, see
-    library.normalize.pregame)."""
+    library.normalize.pregame). A resolve(event, side, team_id) for this
+    module; the event names its own coach, so the team isn't needed."""
     coach_id = event.get(f"{side}_coach_id")
     return str(coach_id) if coach_id is not None else None
 

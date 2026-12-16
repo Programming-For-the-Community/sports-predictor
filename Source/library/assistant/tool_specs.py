@@ -40,6 +40,9 @@ class ToolInputError(ValueError):
     """A tool call whose arguments don't match its definition."""
 
 
+ANY_SPORT = "One sport. Omit for every sport."
+
+
 def _tool(name: str, description: str, properties: dict, required: list[str]) -> dict:
     return {
         "name": name,
@@ -238,7 +241,7 @@ def _admin(sport: dict) -> list[dict]:
             "get_pipeline_health",
             "Whether each sport's data is flowing now: its newest finished game and next scheduled one, games still marked scheduled two or more days after their date, "
             "and each pipeline Lambda's (ingest, normalize, predict, live scores) runs, errors and last run over the last 48 hours.",
-            {"sport": {**sport, "description": "One sport. Omit for every sport."}},
+            {"sport": {**sport, "description": ANY_SPORT}},
             [],
         ),
         _tool(
@@ -253,7 +256,7 @@ def _admin(sport: dict) -> list[dict]:
             "What model training produced in a date range: which models promoted a new version (and each one's new score against the champion it "
             "replaced, the metric and the margin it had to clear), how many kept their champion, per sport, and whether a training run is still going. "
             "For \"how many models promoted today\" or \"did the NFL win model improve\"; get_training_runs has run times.",
-            {**_range("Defaults to 7 days ago."), "sport": {**sport, "description": "One sport. Omit for every sport."}},
+            {**_range("Defaults to 7 days ago."), "sport": {**sport, "description": ANY_SPORT}},
             [],
         ),
         _tool(
@@ -282,7 +285,7 @@ def _admin(sport: dict) -> list[dict]:
             "get_model_costs",
             "Spend per sport by component (training, serving, ingestion, ...) for a date range, and each model's estimated share of its sport's "
             "training spend, split by its training-task minutes in the same dates.",
-            {**_range("Defaults to the first of this month."), "sport": {**sport, "description": "One sport. Omit for every sport."}},
+            {**_range("Defaults to the first of this month."), "sport": {**sport, "description": ANY_SPORT}},
             [],
         ),
         _tool(
@@ -321,12 +324,16 @@ def _check_value(key: str, prop: dict, value) -> None:
     if "enum" in prop and value not in prop["enum"]:
         raise ToolInputError(f"{key} must be one of {prop['enum']}")
     if key == "date" or key.endswith("_date"):
-        if not _DATE_PATTERN.match(value):
-            raise ToolInputError(f"{key} must be YYYY-MM-DD")
-        try:
-            date.fromisoformat(value)
-        except ValueError as error:
-            raise ToolInputError(f"{key} is not a real date") from error
+        _check_date(key, value)
+
+
+def _check_date(key: str, value: str) -> None:
+    if not _DATE_PATTERN.match(value):
+        raise ToolInputError(f"{key} must be YYYY-MM-DD")
+    try:
+        date.fromisoformat(value)
+    except ValueError as error:
+        raise ToolInputError(f"{key} is not a real date") from error
 
 
 def validate(name: str, args: dict | None, sports: list[str]) -> dict:

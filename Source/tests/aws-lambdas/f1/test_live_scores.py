@@ -119,7 +119,7 @@ class TestRaceNear:
         s3.put_object.assert_not_called()
 
 
-@patch.object(live_scores, "_race_near", new=lambda storage, sport, now: True)
+@patch.object(live_scores, "_race_near", new=MagicMock(return_value=True))
 class TestRefresh:
     def _storage(self, roster_event, scheduled_events=()):
         """roster_event is the one already-COMPLETED field race

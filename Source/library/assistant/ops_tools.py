@@ -63,15 +63,16 @@ def _short(name: str, project: str) -> str:
 
 # ---- alarms -------------------------------------------------------------
 
-def alarms(args: dict, cloudwatch, project: str) -> dict:
-    start, end, begin, finish, _ = _range(args, 7)
-    current = []
-    for page in cloudwatch.get_paginator("describe_alarms").paginate(AlarmNamePrefix=f"{project}-", AlarmTypes=["MetricAlarm", "CompositeAlarm"]):
-        for alarm in page.get("MetricAlarms", []) + page.get("CompositeAlarms", []):
-            current.append({"alarm": _short(alarm["AlarmName"], project), "state": alarm.get("StateValue"),
-                            "since_utc": alarm["StateUpdatedTimestamp"].astimezone(UTC).strftime("%Y-%m-%d %H:%M") if alarm.get("StateUpdatedTimestamp") else None,
-                            "reason": redact(alarm.get("StateReason", ""))[:200],
-                            "description": redact(alarm.get("AlarmDescription") or "")[:160] or None})
+def _alarm_row(alarm: dict, project: str) -> dict:
+    changed = alarm.get("StateUpdatedTimestamp")
+    return {"alarm": _short(alarm["AlarmName"], project), "state": alarm.get("StateValue"),
+            "since_utc": changed.astimezone(UTC).strftime("%Y-%m-%d %H:%M") if changed else None,
+            "reason": redact(alarm.get("StateReason", ""))[:200],
+            "description": redact(alarm.get("AlarmDescription") or "")[:160] or None}
+
+
+def _fired(cloudwatch, project: str, begin: datetime, finish: datetime) -> dict[str, list[str]]:
+    """Each project alarm's changes into ALARM in the range, by short name."""
     fired: dict[str, list[str]] = defaultdict(list)
     seen = 0
     for page in cloudwatch.get_paginator("describe_alarm_history").paginate(HistoryItemType="StateUpdate", StartDate=begin, EndDate=finish):
@@ -81,6 +82,17 @@ def alarms(args: dict, cloudwatch, project: str) -> dict:
                 fired[_short(item["AlarmName"], project)].append(item["Timestamp"].astimezone(UTC).strftime("%Y-%m-%d %H:%M"))
         if seen >= MAX_ALARM_HISTORY:
             break
+    return fired
+
+
+def alarms(args: dict, cloudwatch, project: str) -> dict:
+    start, end, begin, finish, _ = _range(args, 7)
+    current = [
+        _alarm_row(alarm, project)
+        for page in cloudwatch.get_paginator("describe_alarms").paginate(AlarmNamePrefix=f"{project}-", AlarmTypes=["MetricAlarm", "CompositeAlarm"])
+        for alarm in page.get("MetricAlarms", []) + page.get("CompositeAlarms", [])
+    ]
+    fired = _fired(cloudwatch, project, begin, finish)
     history = sorted(({"alarm": a, "times_fired": len(t), "last_fired_utc": max(t)} for a, t in fired.items()), key=lambda r: -r["times_fired"])
     in_alarm = [a for a in current if a["state"] == "ALARM"]
     return {
@@ -228,7 +240,7 @@ def model_costs(s3, sfn, state_machine_arn: str, args: dict) -> dict:
     start, end = date.fromisoformat(costs["start_date"]), date.fromisoformat(costs["end_date"])
     training = training_runs.report(sfn, state_machine_arn, start, end, args.get("sport"), all_models=True)
     by_sport: dict[str, dict[str, float]] = defaultdict(dict)
-    for group in _all_groups(s3, args, costs):
+    for group in _all_groups(s3, costs):
         sport, _, component = group["name"].partition("/")
         by_sport[sport][component] = group["usd"]
     minutes: dict[str, dict[str, float]] = defaultdict(dict)
@@ -254,7 +266,7 @@ def model_costs(s3, sfn, state_machine_arn: str, args: dict) -> dict:
     }
 
 
-def _all_groups(s3, args: dict, costs: dict) -> list[dict]:
+def _all_groups(s3, costs: dict) -> list[dict]:
     """Every sport/component total (cost_summary keeps only the top ones)."""
     start, end = date.fromisoformat(costs["start_date"]), date.fromisoformat(costs["end_date"])
     docs = cost_tools._daily(s3, [start + timedelta(days=i) for i in range((end - start).days + 1)])

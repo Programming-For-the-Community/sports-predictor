@@ -32,31 +32,43 @@ def _game_rows(sport: str, event: dict, game: dict) -> list[dict]:
     base = {"sport": sport, **{k: game[k] for k in _CONTEXT[1:] if k in game}}
     comparison = event.get("prediction_comparison") or {}
     chance = game_rows._home_chance(event)
-    rows = []
-    if chance is not None and "pick" in game:
-        pick_chance = max(chance, 1 - chance)
-        entry = {**base, "type": WIN, "prediction": f"{game['pick']} to win", "confidence_pct": game["pick_win_pct"],
-                 "tier": tier(pick_chance), "_confidence": pick_chance}
-        if "pick_correct" in game:
-            entry.update(winner=game["winner"], correct=game["pick_correct"])
-        rows.append(entry)
-    predicted = game_rows._predicted(event)
-    if "predicted_line" in game:
-        entry = {**base, "type": MARGIN, "prediction": game["predicted_line"], "predicted": round(abs(predicted["margin"]), 1)}
-        if comparison.get("actual_margin") is not None and predicted["margin"] is not None:
-            # As the app grades it (game_row.dart _marginMiss): each margin signed by the side
-            # picked or won, so a pick on the wrong side counts both distances.
-            picked = abs(predicted["margin"]) * (1 if chance is None or chance >= 0.5 else -1)
-            actual = abs(comparison["actual_margin"]) * (1 if comparison.get("actual_home_won") else -1)
-            entry.update(actual=_line_for(game, actual), _error=abs(actual - picked))
-        rows.append(entry)
-    if "predicted_total" in game:
-        entry = {**base, "type": TOTAL, "prediction": f"Total {game['predicted_total']:.1f}", "predicted": game["predicted_total"]}
-        home, away = comparison.get("actual_home_score"), comparison.get("actual_away_score")
-        if home is not None and away is not None:
-            entry.update(actual=home + away, _error=abs(game["predicted_total"] - (home + away)))
-        rows.append(entry)
-    return rows
+    margin = game_rows._predicted(event)["margin"]
+    rows = [_win_row(base, game, chance), _margin_row(base, game, comparison, chance, margin), _total_row(base, game, comparison)]
+    return [row for row in rows if row is not None]
+
+
+def _win_row(base: dict, game: dict, chance: float | None) -> dict | None:
+    if chance is None or "pick" not in game:
+        return None
+    pick_chance = max(chance, 1 - chance)
+    entry = {**base, "type": WIN, "prediction": f"{game['pick']} to win", "confidence_pct": game["pick_win_pct"],
+             "tier": tier(pick_chance), "_confidence": pick_chance}
+    if "pick_correct" in game:
+        entry.update(winner=game["winner"], correct=game["pick_correct"])
+    return entry
+
+
+def _margin_row(base: dict, game: dict, comparison: dict, chance: float | None, margin: float | None) -> dict | None:
+    if "predicted_line" not in game:
+        return None
+    entry = {**base, "type": MARGIN, "prediction": game["predicted_line"], "predicted": round(abs(margin), 1)}
+    if comparison.get("actual_margin") is not None and margin is not None:
+        # As the app grades it (game_row.dart _marginMiss): each margin signed by the side
+        # picked or won, so a pick on the wrong side counts both distances.
+        picked = abs(margin) * (1 if chance is None or chance >= 0.5 else -1)
+        actual = abs(comparison["actual_margin"]) * (1 if comparison.get("actual_home_won") else -1)
+        entry.update(actual=_line_for(game, actual), _error=abs(actual - picked))
+    return entry
+
+
+def _total_row(base: dict, game: dict, comparison: dict) -> dict | None:
+    if "predicted_total" not in game:
+        return None
+    entry = {**base, "type": TOTAL, "prediction": f"Total {game['predicted_total']:.1f}", "predicted": game["predicted_total"]}
+    home, away = comparison.get("actual_home_score"), comparison.get("actual_away_score")
+    if home is not None and away is not None:
+        entry.update(actual=home + away, _error=abs(game["predicted_total"] - (home + away)))
+    return entry
 
 
 def _line_for(game: dict, home_margin: float) -> str:
@@ -83,23 +95,30 @@ def _predicted_players(value):
 
 def _player_rows(sport: str, event: dict, game: dict) -> list[dict]:
     base = {"sport": sport, **{k: game[k] for k in _CONTEXT[1:] if k in game}}
+    rows = _graded_player_rows(base, event) if event.get("leaders_comparison") else _predicted_player_rows(base, event, game)
     seen: dict[tuple[str, str], dict] = {}
-    if event.get("leaders_comparison"):
-        for team, entry in game_list._graded_players(event):
-            for stat, value in _numbers(entry.get("predicted") or {}).items():
-                actual = (entry.get("actual") or {}).get(stat)
-                row = {**base, "type": stat, "player": entry.get("name") or "?", "team": team, "predicted": round(value, 1)}
-                if isinstance(actual, (int, float)) and not isinstance(actual, bool):
-                    row.update(actual=actual, _error=abs(value - actual))
-                seen.setdefault((row["player"], stat), row)
-    else:
-        leaders = (event.get("prediction") or {}).get("leaders") or {}
-        for side in ("home", "away"):
-            team = game.get(side)
-            for entry in _predicted_players(leaders.get(side)):
-                for stat, value in _numbers(entry).items():
-                    seen.setdefault((entry["name"], stat), {**base, "type": stat, "player": entry["name"], "team": team, "predicted": round(value, 1)})
+    for row in rows:
+        seen.setdefault((row["player"], row["type"]), row)
     return list(seen.values())
+
+
+def _graded_player_rows(base: dict, event: dict):
+    for team, entry in game_list._graded_players(event):
+        for stat, value in _numbers(entry.get("predicted") or {}).items():
+            actual = (entry.get("actual") or {}).get(stat)
+            row = {**base, "type": stat, "player": entry.get("name") or "?", "team": team, "predicted": round(value, 1)}
+            if isinstance(actual, (int, float)) and not isinstance(actual, bool):
+                row.update(actual=actual, _error=abs(value - actual))
+            yield row
+
+
+def _predicted_player_rows(base: dict, event: dict, game: dict):
+    leaders = (event.get("prediction") or {}).get("leaders") or {}
+    for side in ("home", "away"):
+        team = game.get(side)
+        for entry in _predicted_players(leaders.get(side)):
+            for stat, value in _numbers(entry).items():
+                yield {**base, "type": stat, "player": entry["name"], "team": team, "predicted": round(value, 1)}
 
 
 def event_rows(sport: str, event: dict) -> list[dict]:

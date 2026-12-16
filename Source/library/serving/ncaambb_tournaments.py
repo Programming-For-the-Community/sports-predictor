@@ -10,21 +10,49 @@ from dataclasses import dataclass, field
 
 from library.serving.common import _home_and_away
 
-_MARCH_MADNESS_NOTE = re.compile(r"Men's Basketball Championship - (?:(\w+) Region - )?(.+?)(?: - .*)?$")
+_MARCH_MADNESS_PREFIX = "Men's Basketball Championship - "
+_REGION = re.compile(r"(\w+) Region")
+_PART = " - "
 FIRST_FOUR = "First Four"
 ROUND_OF_64 = "1st Round"
 FINAL_FOUR = "Final Four"
 REGION_SEEDS = 16
 
-_CONFERENCE_NOTE = re.compile(r"^(.+?) - (.+?)(?: - .*)?$")
 _CONFERENCE_FINAL = re.compile(r"^(Final|Championship)\b")
 _PLURAL_ROUNDS = {"Quarterfinal": "Quarterfinals", "Semifinal": "Semifinals", "Final": "Championship"}
 
 
 def march_madness_round(event: dict) -> tuple[str | None, str] | None:
-    """(region, round) from an NCAA tournament game's headline, else None."""
-    match = _MARCH_MADNESS_NOTE.search(event.get("tournament_note") or "")
-    return match.groups() if match else None
+    """(region, round) from an NCAA tournament game's headline, else None:
+    "Men's Basketball Championship - East Region - Elite 8" is ("East",
+    "Elite 8"); a headline with no region is (None, round)."""
+    note = event.get("tournament_note") or ""
+    at = note.find(_MARCH_MADNESS_PREFIX)
+    if at < 0:
+        return None
+    rest = note[at + len(_MARCH_MADNESS_PREFIX):]
+    first, after = _split_part(rest)
+    region = _REGION.fullmatch(first)
+    if region and after:
+        return region.group(1), _split_part(after)[0]
+    return (None, first) if first else None
+
+
+def _split_part(text: str) -> tuple[str, str | None]:
+    """(text up to the first " - " after its first character, the rest);
+    the rest is None when there is no such " - "."""
+    at = text.find(_PART, 1)
+    if at < 0:
+        return text, None
+    return text[:at], text[at + len(_PART):]
+
+
+def _conference_round(note: str) -> str | None:
+    """The round from a conference tournament headline: "Big Ten - Semifinal" is "Semifinal"."""
+    first, rest = _split_part(note)
+    if not first or not rest:
+        return None
+    return _split_part(rest)[0]
 
 
 @dataclass
@@ -111,9 +139,9 @@ class ConferenceTree:
 def _rounds_in_order(events: list[dict]) -> list[tuple[str, list[dict]]]:
     rounds: dict[str, list[dict]] = {}
     for event in events:
-        match = _CONFERENCE_NOTE.match(event.get("tournament_note") or "")
-        if match:
-            rounds.setdefault(match.group(2), []).append(event)
+        round_name = _conference_round(event.get("tournament_note") or "")
+        if round_name:
+            rounds.setdefault(round_name, []).append(event)
 
     def first_tip(label: str) -> str:
         return min(e.get("kickoff_time") or e.get("event_date") or "" for e in rounds[label])

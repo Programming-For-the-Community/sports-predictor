@@ -47,7 +47,8 @@ class TestFootballRows:
         supplements = CfbdSupplements(talent={(2025, "61"): 950.0})
         row = ncaafb.build_event_features(event, {}, [], [], {}, supplements=supplements)
         assert row["home_talent"] == 950.0
-        assert "home_off_epa_per_play" in row and "home_yards_per_play_allowed" in row
+        assert "home_off_epa_per_play" in row
+        assert "home_yards_per_play_allowed" in row
         assert row["home_timezone_shift_hours"] == 0
 
 

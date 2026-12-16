@@ -32,7 +32,8 @@ class TestBoxHistory:
 
     def test_paired_row_without_an_opponent_or_event(self):
         row = box_history.paired_row(None, {"team_id": "A", "stat_line": {"x": 1}}, None)
-        assert row["opponent_stat_line"] == {} and row["points_for"] is None
+        assert row["opponent_stat_line"] == {}
+        assert row["points_for"] is None
 
     def test_live_paired_history_matches_training_pairing(self):
         rows = [

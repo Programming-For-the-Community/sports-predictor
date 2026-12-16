@@ -217,22 +217,16 @@ def _range_games(read: Reader, sport: str, days: list[date]) -> tuple[list[dict]
 
 def find_games(read: Reader, args: dict, settings: ToolSettings) -> dict:
     """Head-to-head games as flat rows, filtered and sorted in code."""
-    for key in ("min_win_pct", "max_win_pct"):
-        if args.get(key) is not None and not 50 <= args[key] <= 100:
-            return {"error": f"{key} is the picked side's chance, 50 to 100."}
+    problem = _pct_range_problem(args, ("min_win_pct", "max_win_pct"))
+    if problem:
+        return problem
     days, problem = _range_days(args)
     if problem:
         return {"error": problem}
-    if days:
-        events, error = _range_games(read, args["sport"], days)
-        period = {"dates": [days[0].isoformat(), days[-1].isoformat()] if len(days) > 1 else days[0].isoformat()}
-    else:
-        when = args.get("when", "upcoming")
-        events, error = _games(read, args["sport"], "scheduled" if when == "upcoming" else "completed")
-        period = {"when": when}
+    events, error, period = _period_games(read, args, days)
     if error:
         return error
-    if events and not any(p.get("role") == "home" for e in events for p in e.get("participants") or []):
+    if not _head_to_head(events):
         return {"error": "This sport's events are fields, not head-to-head games: use list_events or get_event_prediction."}
     matching = game_list.filtered(events, args.get("team"), args.get("conference"))
     result = {"sport": args["sport"], **period}
@@ -241,12 +235,7 @@ def find_games(read: Reader, args: dict, settings: ToolSettings) -> dict:
         if day:
             result["next_game_date"] = day
     if not matching:
-        wanted = ", ".join(f"{k} {args[k]!r}" for k in ("team", "conference") if args.get(k))
-        result["games"] = []
-        result["note"] = (f"No games for {wanted} in this period." if wanted else "No games in this period.")
-        if args.get("conference"):
-            result["conferences"] = game_list.conferences_seen(events)
-        return result
+        return _no_games(result, args, events)
     chosen = game_rows.select([game_rows.row(e) for e in matching], args)
     limit = min(args.get("limit") or settings.max_rows, settings.max_rows)
     shown = game_rows.public(chosen[:limit])
@@ -254,6 +243,37 @@ def find_games(read: Reader, args: dict, settings: ToolSettings) -> dict:
     if len(shown) < len(chosen):
         result["truncated"] = f"Showing {len(shown)} of {len(chosen)} matching games; summary covers all of them."
     return _bounded(result, settings)
+
+
+def _pct_range_problem(args: dict, keys: tuple[str, str]) -> dict | None:
+    for key in keys:
+        if args.get(key) is not None and not 50 <= args[key] <= 100:
+            return {"error": f"{key} is the picked side's chance, 50 to 100."}
+    return None
+
+
+def _period_games(read: Reader, args: dict, days: list[date]) -> tuple[list[dict] | None, dict | None, dict]:
+    """(events, error, period) for the dates asked, else upcoming or recent games."""
+    if days:
+        events, error = _range_games(read, args["sport"], days)
+        return events, error, {"dates": [days[0].isoformat(), days[-1].isoformat()] if len(days) > 1 else days[0].isoformat()}
+    when = args.get("when", "upcoming")
+    events, error = _games(read, args["sport"], "scheduled" if when == "upcoming" else "completed")
+    return events, error, {"when": when}
+
+
+def _head_to_head(events: list[dict]) -> bool:
+    """False for a sport whose events are fields (golf, racing); an empty list is head-to-head."""
+    return not events or any(p.get("role") == "home" for e in events for p in e.get("participants") or [])
+
+
+def _no_games(result: dict, args: dict, events: list[dict]) -> dict:
+    wanted = ", ".join(f"{k} {args[k]!r}" for k in ("team", "conference") if args.get(k))
+    result["games"] = []
+    result["note"] = (f"No games for {wanted} in this period." if wanted else "No games in this period.")
+    if args.get("conference"):
+        result["conferences"] = game_list.conferences_seen(events)
+    return result
 
 
 # Reads one find_predictions call may make across every sport and date.
@@ -299,20 +319,25 @@ def _season_rows(args: dict, sports: list[str], graded: GradedReader) -> tuple[l
         if not document:
             missing.add(sport)
             continue
-        for entry in document.get("predictions") or []:
-            day = entry.get("date") or ""
-            if (start and day < start) or (end and day > end):
-                continue
-            if team and team not in entry.get("matchup", "").upper().split(" AT ") and team != (entry.get("team") or "").upper():
-                continue
-            row = {"sport": sport, "status": "completed", **entry, "_time": day,
-                   "_confidence": entry["confidence_pct"] / 100 if "confidence_pct" in entry else None, "_error": entry.get("error")}
-            if row["type"] == "win":
-                row["prediction"] = f"{entry.get('pick')} to win"
-            row.pop("error", None)
-            rows.append(row)
+        rows += [_season_row(sport, entry) for entry in document.get("predictions") or [] if _season_entry_wanted(entry, start, end, team)]
     period = {"when": "season"} if args.get("when") == "season" else {"dates": [start or "season start", end or "today"]}
     return rows, missing, set(), period
+
+
+def _season_entry_wanted(entry: dict, start: str | None, end: str | None, team: str) -> bool:
+    day = entry.get("date") or ""
+    if (start and day < start) or (end and day > end):
+        return False
+    return not team or team in entry.get("matchup", "").upper().split(" AT ") or team == (entry.get("team") or "").upper()
+
+
+def _season_row(sport: str, entry: dict) -> dict:
+    row = {"sport": sport, "status": "completed", **entry, "_time": entry.get("date") or "",
+           "_confidence": entry["confidence_pct"] / 100 if "confidence_pct" in entry else None, "_error": entry.get("error")}
+    if row["type"] == "win":
+        row["prediction"] = f"{entry.get('pick')} to win"
+    row.pop("error", None)
+    return row
 
 
 def _live_rows(read: Reader, args: dict, sports: list[str]) -> tuple[list[dict] | None, set[str], set[str], dict | str]:
@@ -327,7 +352,7 @@ def _live_rows(read: Reader, args: dict, sports: list[str]) -> tuple[list[dict] 
         if error:
             failed.add(sport)
             continue
-        if events and not any(p.get("role") == "home" for e in events for p in e.get("participants") or []):
+        if not _head_to_head(events):
             skipped.add(sport)
             continue
         for event in game_list.filtered(events, args.get("team"), args.get("conference")):
@@ -341,20 +366,14 @@ def find_predictions(read: Reader, args: dict, settings: ToolSettings, sports: l
     """Every prediction (win pick, margin, total, player stats) in the
     period's head-to-head games, one sport or all, filtered, ranked and
     counted in code. Finished periods read the season's graded file."""
-    for key in ("min_confidence_pct", "max_confidence_pct"):
-        if args.get(key) is not None and not 50 <= args[key] <= 100:
-            return {"error": f"{key} is the picked side's chance, 50 to 100."}
+    problem = _pct_range_problem(args, ("min_confidence_pct", "max_confidence_pct"))
+    if problem:
+        return problem
     season = graded is not None and _uses_season_file(args)
-    if args.get("when") == "season" and graded is None:
-        return {"error": "Season-long predictions aren't available here."}
-    if season:
-        if args.get("conference"):
-            return {"error": "Season-long predictions can't be filtered by conference; filter by team, or use get_model_performance's by_conference."}
-        rows, failed, skipped, period = _season_rows(args, sports, graded)
-    else:
-        rows, failed, skipped, period = _live_rows(read, args, sports)
-        if rows is None:
-            return {"error": period}
+    gathered = _predictions_gathered(read, args, sports, graded, season)
+    if "error" in gathered:
+        return gathered
+    rows, failed, skipped, period = gathered["rows"]
     typed = prediction_rows.of_type(rows, args.get("prediction"))
     chosen, notes = prediction_rows.select(typed, args)
     limit = min(args.get("limit") or settings.max_rows, settings.max_rows)
@@ -366,6 +385,29 @@ def find_predictions(read: Reader, args: dict, settings: ToolSettings, sports: l
         "sorted_by": args.get("sort") or prediction_rows.default_sort(args),
         "count": len(chosen), "predictions": prediction_rows.public(chosen[:limit]), "note": FIND_PREDICTIONS_NOTE,
     }
+    _add_coverage_notes(result, notes, skipped, failed, season)
+    if not typed and rows and args.get("prediction"):
+        result["prediction_types"] = prediction_rows.types_seen(rows)
+    if len(chosen) > limit:
+        result["truncated"] = f"Showing the top {limit} of {len(chosen)} matching predictions."
+    return _bounded(result, settings)
+
+
+def _predictions_gathered(read: Reader, args: dict, sports: list[str], graded: GradedReader | None, season: bool) -> dict:
+    """{"rows": (rows, failed, skipped, period)} or {"error": ...}."""
+    if args.get("when") == "season" and graded is None:
+        return {"error": "Season-long predictions aren't available here."}
+    if season:
+        if args.get("conference"):
+            return {"error": "Season-long predictions can't be filtered by conference; filter by team, or use get_model_performance's by_conference."}
+        return {"rows": _season_rows(args, sports, graded)}
+    rows, failed, skipped, period = _live_rows(read, args, sports)
+    if rows is None:
+        return {"error": period}
+    return {"rows": (rows, failed, skipped, period)}
+
+
+def _add_coverage_notes(result: dict, notes: list[str], skipped: set[str], failed: set[str], season: bool) -> None:
     if notes:
         result["filter_notes"] = notes
     if skipped:
@@ -374,11 +416,6 @@ def find_predictions(read: Reader, args: dict, settings: ToolSettings, sports: l
         result["unavailable"] = sorted(failed)
         if season:
             result["unavailable_note"] = "No graded season file for these sports yet (golf and racing have none)."
-    if not typed and rows and args.get("prediction"):
-        result["prediction_types"] = prediction_rows.types_seen(rows)
-    if len(chosen) > limit:
-        result["truncated"] = f"Showing the top {limit} of {len(chosen)} matching predictions."
-    return _bounded(result, settings)
 
 
 def get_live_scores(read: Reader, args: dict, settings: ToolSettings, live: LiveReader) -> dict:

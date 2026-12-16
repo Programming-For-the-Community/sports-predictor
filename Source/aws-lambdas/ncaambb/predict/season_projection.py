@@ -348,11 +348,14 @@ def _latest_ap_poll_ranks(raw_bucket, season: int | None) -> dict[str, int]:
     return ap_poll_to_rank_by_team(raw_bucket.get_json(latest_key))
 
 
+SWEET_16 = "Sweet 16"
+ELITE_EIGHT = "Elite Eight"
 FINAL_FOUR = "Final Four"
 CHAMPIONSHIP = "Championship"
+TITLE_COLUMN = "Title"
 MARCH_MADNESS_COLUMNS = [
-    ("Sweet 16", "Sweet 16"), ("Elite Eight", "Elite Eight"), (FINAL_FOUR, FINAL_FOUR),
-    ("Final", CHAMPIONSHIP), ("Title", None),
+    (SWEET_16, SWEET_16), (ELITE_EIGHT, ELITE_EIGHT), (FINAL_FOUR, FINAL_FOUR),
+    ("Final", CHAMPIONSHIP), (TITLE_COLUMN, None),
 ]
 
 
@@ -438,7 +441,7 @@ def _conference_bracket_payloads(
                 rounds, champion = _single_elim_rounds(play_round, seed_order, round_names, season_simulation.DEFAULT_HOME_ADVANTAGE)
             return {"rounds": rounds, "champion": champion}
 
-        columns = [(name, name) for name in round_names[1:]] + [("Title", None)]
+        columns = [(name, name) for name in round_names[1:]] + [(TITLE_COLUMN, None)]
         try:
             bracket = BracketSimulation(real, rules).run(topology, columns, group_of=lambda team, conference=conference: conference)
         except Exception:
@@ -604,14 +607,14 @@ def _apply_real_bracket_odds(standings: list[dict], conference_brackets: list[di
     for payload in conference_brackets:
         if payload["bracket"].get("real_field"):
             members = [row for row in standings if row["conference"] == payload["conference"]]
-            bracket_projection.apply_bracket_odds(members, payload["bracket"], {"Title": "conference_tournament_champion_probability"})
+            bracket_projection.apply_bracket_odds(members, payload["bracket"], {TITLE_COLUMN: "conference_tournament_champion_probability"})
     if march_madness_bracket and march_madness_bracket.get("real_field"):
         bracket_projection.apply_bracket_odds(
             standings, march_madness_bracket,
             {
-                "Sweet 16": "sweet_16_probability", "Elite Eight": "elite_eight_probability",
-                "Final Four": "final_four_probability", "Final": "championship_game_probability",
-                "Title": "national_champion_probability",
+                SWEET_16: "sweet_16_probability", ELITE_EIGHT: "elite_eight_probability",
+                FINAL_FOUR: "final_four_probability", "Final": "championship_game_probability",
+                TITLE_COLUMN: "national_champion_probability",
             },
             "ncaa_tournament_probability",
         )

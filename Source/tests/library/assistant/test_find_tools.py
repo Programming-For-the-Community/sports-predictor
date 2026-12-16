@@ -81,7 +81,8 @@ def test_find_games_limit_keeps_the_summary_over_every_match():
     result = public_tools.run("find_games", {"sport": "nfl", "sort": "confidence", "limit": 3}, _reader({"nfl": {"scheduled": games}}), SPORTS, SETTINGS)
 
     assert [g["event_id"] for g in result["games"]] == ["8", "7", "6"]
-    assert result["count"] == 8 and result["summary"]["games"] == 8
+    assert result["count"] == 8
+    assert result["summary"]["games"] == 8
     assert "Showing 3 of 8" in result["truncated"]
 
 
@@ -108,7 +109,8 @@ def test_find_games_refuses_long_ranges_and_field_sports():
 def test_find_games_with_no_team_match_says_so_once():
     result = public_tools.run("find_games", {"sport": "nfl", "date": "2026-12-15", "team": "MINN"},
                               _reader({"nfl": {"scheduled": [_game("1", 0.6, "2026-12-16T00:00Z")]}}), SPORTS, SETTINGS)
-    assert result["games"] == [] and "team 'MINN'" in result["note"]
+    assert result["games"] == []
+    assert "team 'MINN'" in result["note"]
 
 
 def test_find_games_grades_finished_games():
@@ -128,7 +130,8 @@ def test_find_predictions_ranks_win_picks_across_every_sport_and_says_what_the_r
 
     rows = result["predictions"]
     assert [(r["sport"], r["prediction"], r["confidence_pct"]) for r in rows] == [("ncaambb", "H2 to win", 79), ("nfl", "H1 to win", 77)]
-    assert rows[0]["tier"] == "MED" and rows[0]["tip_off_et"] == "7:00 PM"
+    assert rows[0]["tier"] == "MED"
+    assert rows[0]["tip_off_et"] == "7:00 PM"
     assert "Only win picks have a confidence" in result["filter_notes"][0]
     assert "pga" in result["not_included"]
     assert result["sports"] == ["ncaambb", "nfl"]
@@ -171,6 +174,7 @@ def test_season_questions_read_the_graded_file_with_no_range_limit():
                                 read, SPORTS, SETTINGS, graded=graded.get)
 
     assert read.calls == []
-    assert by_error["predictions"][0]["player"] == "Baker Mayfield" and by_error["predictions"][0]["error"] == 40.0
+    assert by_error["predictions"][0]["player"] == "Baker Mayfield"
+    assert by_error["predictions"][0]["error"] == 40.0
     assert [(r["prediction"], r["correct"]) for r in by_range["predictions"]] == [("DET to win", True)]
     assert by_range["unavailable"] == ["ncaambb", "pga"]

@@ -22,11 +22,16 @@ def test_a_team_name_becomes_the_app_s_abbreviation_never_another_sport_s():
     assert favorite_names.resolve(_invoker(FBS), "ncaafb", "minn", False) == "MINN"
 
 
-def test_an_unknown_or_ambiguous_team_is_refused_with_the_choices():
+def test_an_unknown_team_is_refused():
+    invoke = _invoker(FBS)
     with pytest.raises(FavoriteError, match="No ncaafb team"):
-        favorite_names.resolve(_invoker(FBS), "ncaafb", "MIN", False)
+        favorite_names.resolve(invoke, "ncaafb", "MIN", False)
+
+
+def test_an_ambiguous_team_is_refused_with_the_choices():
+    invoke = _invoker(FBS)
     with pytest.raises(FavoriteError, match="Michigan State Spartans"):
-        favorite_names.resolve(_invoker(FBS), "ncaafb", "Michigan", False)
+        favorite_names.resolve(invoke, "ncaafb", "Michigan", False)
 
 
 def test_a_field_sport_keeps_the_competitor_s_full_name():

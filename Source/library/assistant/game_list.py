@@ -13,6 +13,8 @@ import re
 # not final yet and the model gives it 60% or less.
 UPSET_MIN_FAVORITE_MONEYLINE = -200
 UPSET_WATCH_MAX_FAVORITE_PERCENT = 60
+UPSET = "UPSET"
+UPSET_WATCH = "UPSET WATCH"
 
 
 def _home_win_probability(event: dict) -> float | None:
@@ -34,12 +36,12 @@ def upset_flag(event: dict) -> str | None:
         return None
     if event.get("status") == "completed":
         home_won = _home_won(event)
-        return None if home_won is None or home_won == (favorite == "home") else "UPSET"
+        return None if home_won is None or home_won == (favorite == "home") else UPSET
     chance = _home_win_probability(event)
     if chance is None:
         return None
     favorite_chance = chance if favorite == "home" else 1 - chance
-    return "UPSET WATCH" if round(favorite_chance * 100) <= UPSET_WATCH_MAX_FAVORITE_PERCENT else None
+    return UPSET_WATCH if round(favorite_chance * 100) <= UPSET_WATCH_MAX_FAVORITE_PERCENT else None
 
 
 _WORD = re.compile(r"[\w'.&-]+")
@@ -109,7 +111,7 @@ def totals(events: list[dict]) -> dict:
     result = {"games": len(events), "with_prediction": sum(1 for e in events if e.get("prediction") or e.get("prediction_comparison"))}
     if graded:
         result.update(graded=len(graded), correct=correct, accuracy_pct=round(100 * correct / len(graded), 1))
-    result.update(upsets=flags.count("UPSET"), upset_watch=flags.count("UPSET WATCH"))
+    result.update(upsets=flags.count(UPSET), upset_watch=flags.count(UPSET_WATCH))
     conferences = by_conference(events)
     if conferences:
         result["by_conference"] = conferences
@@ -180,20 +182,27 @@ def player_totals(events: list[dict], stat: str | None = None, max_rows: int = 1
     graded: dict[str, list[dict]] = {}
     for event in events:
         for team, entry in _graded_players(event):
-            for name, actual in entry["actual"].items():
-                predicted = entry["predicted"].get(name)
-                if (stat is None or name == stat) and isinstance(predicted, (int, float)) and isinstance(actual, (int, float)):
-                    graded.setdefault(name, []).append({"player": entry.get("name") or "?", "team": team,
-                                                        "predicted": round(predicted, 1), "actual": actual, "miss": round(predicted - actual, 1)})
-    rows = []
-    for name, players in sorted(graded.items()):
-        players.sort(key=lambda p: -abs(p["miss"]))
-        row = {"stat": name, "graded": len(players),
-               "avg_miss": round(sum(abs(p["miss"]) for p in players) / len(players), 1),
-               "avg_lean": round(sum(p["miss"] for p in players) / len(players), 1)}
-        if stat:
-            row["players"] = players[:max_rows]
-        else:
-            row["biggest_misses"] = [{k: p[k] for k in ("player", "team", "predicted", "actual")} for p in players[:BIGGEST_MISSES]]
-        rows.append(row)
-    return rows
+            for name, player in _graded_stats(team, entry, stat):
+                graded.setdefault(name, []).append(player)
+    return [_stat_row(name, players, stat, max_rows) for name, players in sorted(graded.items())]
+
+
+def _graded_stats(team: str | None, entry: dict, stat: str | None):
+    """(stat, player row) for each of the player's stats with a numeric prediction and actual."""
+    for name, actual in entry["actual"].items():
+        predicted = entry["predicted"].get(name)
+        if (stat is None or name == stat) and isinstance(predicted, (int, float)) and isinstance(actual, (int, float)):
+            yield name, {"player": entry.get("name") or "?", "team": team,
+                         "predicted": round(predicted, 1), "actual": actual, "miss": round(predicted - actual, 1)}
+
+
+def _stat_row(name: str, players: list[dict], stat: str | None, max_rows: int) -> dict:
+    players.sort(key=lambda p: -abs(p["miss"]))
+    row = {"stat": name, "graded": len(players),
+           "avg_miss": round(sum(abs(p["miss"]) for p in players) / len(players), 1),
+           "avg_lean": round(sum(p["miss"] for p in players) / len(players), 1)}
+    if stat:
+        row["players"] = players[:max_rows]
+    else:
+        row["biggest_misses"] = [{k: p[k] for k in ("player", "team", "predicted", "actual")} for p in players[:BIGGEST_MISSES]]
+    return row

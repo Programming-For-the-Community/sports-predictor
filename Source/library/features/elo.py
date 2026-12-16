@@ -6,7 +6,7 @@ franchise-keyed ratings (library.features.nhl_dataset).
 """
 import itertools
 import math
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 
 from library.features.common import (
     MOV_LOG,
@@ -84,7 +84,7 @@ def sweep(sport: str, events: list[dict], grid: dict[str, tuple] = SWEEP_GRID) -
     base = params_for(sport)
     results = []
     for values in itertools.product(*grid.values()):
-        params = replace(base, **dict(zip(grid, values)))
+        params = EloParams(**{**asdict(base), **dict(zip(grid, values))})
         loss = elo_log_loss(events, params)
         if loss is not None:
             results.append((loss, params))

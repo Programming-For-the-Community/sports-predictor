@@ -88,7 +88,8 @@ class TestSelectCfpField:
         assert field == sorted(self.SCORES, key=self.SCORES.get)[:24]
 
     def test_the_best_other_conference_team_need_not_be_a_champion(self):
-        assert "t18" in self._field() and "t25" not in self._field()
+        assert "t18" in self._field()
+        assert "t25" not in self._field()
 
 
 class TestSimulateCfpBracket:

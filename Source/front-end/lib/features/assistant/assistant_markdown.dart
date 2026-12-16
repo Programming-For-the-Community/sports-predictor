@@ -109,26 +109,36 @@ class _MarkdownTable extends StatelessWidget {
             (row.children ?? const []).whereType<md.Element>().toList(),
       ];
 
+  /// A column is numeric when every body row's cell in it is a number or blank.
+  static bool _numericColumn(List<List<md.Element>> body, int column) =>
+      body.isNotEmpty && body.every((r) => _numericOrBlank(r, column));
+
+  static bool _numericOrBlank(List<md.Element> row, int column) {
+    if (column >= row.length) return true;
+    final text = row[column].textContent.trim();
+    return text.isEmpty || _numeric.hasMatch(text);
+  }
+
+  static Widget _cellContent(md.Element? element, {required bool head, required bool numeric}) {
+    if (element == null) return const Text('');
+    final align = numeric ? TextAlign.right : TextAlign.left;
+    if (head) return Text(element.textContent.toUpperCase(), textAlign: align, style: _label);
+    final style = numeric ? _mono : _body.copyWith(fontSize: 14);
+    return Text.rich(TextSpan(children: _inline(element.children ?? const [])), textAlign: align, style: style);
+  }
+
   @override
   Widget build(BuildContext context) {
     final header = _rows(table, 'thead').firstOrNull ?? const <md.Element>[];
     final body = _rows(table, 'tbody');
     final columns = [header.length, ...body.map((r) => r.length)].fold(0, (a, b) => a > b ? a : b);
     if (columns == 0) return const SizedBox.shrink();
-    final numeric = [
-      for (var c = 0; c < columns; c++)
-        body.isNotEmpty && body.every((r) => c >= r.length || r[c].textContent.trim().isEmpty || _numeric.hasMatch(r[c].textContent.trim())),
-    ];
+    final numeric = [for (var c = 0; c < columns; c++) _numericColumn(body, c)];
 
-    Widget cell(md.Element? element, int column, {required bool head}) {
-      final align = numeric[column] ? TextAlign.right : TextAlign.left;
-      final content = element == null
-          ? const Text('')
-          : head
-              ? Text(element.textContent.toUpperCase(), textAlign: align, style: _label)
-              : Text.rich(TextSpan(children: _inline(element.children ?? const [])), textAlign: align, style: numeric[column] ? _mono : _body.copyWith(fontSize: 14));
-      return Padding(padding: EdgeInsets.fromLTRB(column == 0 ? 0 : 12, 7, 0, 7), child: content);
-    }
+    Widget cell(md.Element? element, int column, {required bool head}) => Padding(
+          padding: EdgeInsets.fromLTRB(column == 0 ? 0 : 12, 7, 0, 7),
+          child: _cellContent(element, head: head, numeric: numeric[column]),
+        );
 
     TableRow row(List<md.Element> cells, {required bool head}) => TableRow(
           decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),

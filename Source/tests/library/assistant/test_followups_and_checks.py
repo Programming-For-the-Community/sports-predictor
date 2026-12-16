@@ -48,7 +48,8 @@ def test_a_reformat_reuses_the_previous_answers_data_without_a_lookup():
     assert events[-1]["text"] == table
     assert invoked == []
     sent = model.requests[0]["messages"][-1]["content"]
-    assert "<earlier_results>" in sent and '"tip_off_et": "7:00 PM"' in sent
+    assert "<earlier_results>" in sent
+    assert '"tip_off_et": "7:00 PM"' in sent
     assert events[-1]["metrics"]["carried"] == 1
     # The reused data is kept for the next follow-up.
     assert json.loads(memory.created[0]["payload"][2]["blob"])["results"][0]["output"] == GAMES
@@ -132,7 +133,8 @@ def test_preferences_come_from_every_agents_memory_once_each():
 
 def test_the_turn_log_carries_the_metrics_as_fields():
     line = json.loads(turn_log.record("public", "u", "s", {"message": "q"}, {"type": "answer", "text": "a", "metrics": {"seconds": 2.5, "lookups": 1}}))
-    assert line["seconds"] == 2.5 and line["lookups"] == 1
+    assert line["seconds"] == 2.5
+    assert line["lookups"] == 1
 
 
 def test_a_question_about_a_sport_the_earlier_results_lack_gets_no_carried_data():

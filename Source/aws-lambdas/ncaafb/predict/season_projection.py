@@ -111,7 +111,11 @@ def _title_games(events: list[dict], team_conference: dict[str, str]) -> dict[st
         if home_away is None:
             continue
         result = _actual_result(event) if event.get("status") == "completed" else None
-        teams = home_away if result is None else (home_away[0] if result["home_won"] else home_away[1],)
+        if result is None:
+            teams = home_away
+        else:
+            winner = home_away[0] if result["home_won"] else home_away[1]
+            teams = (winner,)
         games[team_conference.get(home_away[0])] = teams
     return games
 
@@ -273,14 +277,7 @@ def _real_cfp_field(events: list[dict], projected: list[str], ranks: dict[str, i
     set -- the number of seeds says how big the field is. A bye seed not yet
     in a game is filled by `ranks` (the committee's, else the AP poll), then
     the projected order."""
-    by_seed: dict[int, str] = {}
-    for event in events:
-        home_away = _home_and_away(event)
-        if home_away is None:
-            continue
-        for team, seed in zip(home_away, (event.get("home_seed"), event.get("away_seed"))):
-            if seed is not None:
-                by_seed[int(seed)] = team
+    by_seed = _seeded_teams(events)
     if not by_seed:
         return None
     size = max(by_seed)
@@ -298,6 +295,19 @@ def _real_cfp_field(events: list[dict], projected: list[str], ranks: dict[str, i
                 return None
             by_seed[seed] = byes.pop(0)
     return [by_seed[seed] for seed in range(1, size + 1)]
+
+
+def _seeded_teams(events: list[dict]) -> dict[int, str]:
+    """Each seed already placed in a game, by seed number."""
+    by_seed: dict[int, str] = {}
+    for event in events:
+        home_away = _home_and_away(event)
+        if home_away is None:
+            continue
+        for team, seed in zip(home_away, (event.get("home_seed"), event.get("away_seed"))):
+            if seed is not None:
+                by_seed[int(seed)] = team
+    return by_seed
 
 
 def _format_for_size(size: int) -> season_simulation.CfpFormat | None:

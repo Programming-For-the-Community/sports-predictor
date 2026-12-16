@@ -41,5 +41,7 @@ def verified(headers: Mapping[str, str] | None, hashes: tuple[str, ...]) -> bool
         return False
     digest = hashlib.sha256(value.encode()).hexdigest()
     # Every hash is compared, so the time taken doesn't say which one matched.
-    matches = [hmac.compare_digest(digest, h) for h in hashes]
-    return any(matches)
+    matched = False
+    for accepted in hashes:
+        matched |= hmac.compare_digest(digest, accepted)
+    return matched

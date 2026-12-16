@@ -93,32 +93,48 @@ def row(event: dict) -> dict:
         "conference": _conference(home, away),
     }
     sort_keys = {"_time": event.get("kickoff_time") or "", "_confidence": None, "_margin": None, "_total": None, "_watch": None}
-    if chance is not None:
-        pick_home = chance >= 0.5
-        pick = home_abbr if pick_home else away_abbr
-        pick_chance = chance if pick_home else 1 - chance
-        entry.update(pick=pick, pick_win_pct=round(pick_chance * 100), underdog_win_pct=round((1 - pick_chance) * 100))
-        sort_keys["_confidence"] = pick_chance
-        if predicted["margin"] is not None:
-            entry["predicted_line"] = _line(pick, predicted["margin"])
-            sort_keys["_margin"] = abs(predicted["margin"])
-    if predicted["home_score"] is not None and predicted["away_score"] is not None:
-        entry["predicted_score"] = f"{away_abbr} {predicted['away_score']:.1f}, {home_abbr} {predicted['home_score']:.1f}"
-        total = predicted["home_score"] + predicted["away_score"]
-        entry["predicted_total"] = round(total, 1)
-        sort_keys["_total"] = total
-    favorite = event.get("betting_favorite")
-    if favorite in ("home", "away"):
-        entry["betting_favorite"] = home_abbr if favorite == "home" else away_abbr
-        if event.get("betting_favorite_moneyline") is not None:
-            entry["betting_favorite_moneyline"] = event["betting_favorite_moneyline"]
-            if chance is not None:
-                sort_keys["_watch"] = chance if favorite == "home" else 1 - chance
+    _add_pick(entry, sort_keys, chance, predicted["margin"], home_abbr, away_abbr)
+    _add_predicted_score(entry, sort_keys, predicted, home_abbr, away_abbr)
+    _add_betting_favorite(entry, sort_keys, event, chance, home_abbr, away_abbr)
     flag = game_list.upset_flag(event)
     if flag:
         entry["upset"] = flag
     entry.update(_result(event, home_abbr, away_abbr))
     return {**{k: v for k, v in entry.items() if v is not None}, **sort_keys}
+
+
+def _add_pick(entry: dict, sort_keys: dict, chance: float | None, margin: float | None, home_abbr: str, away_abbr: str) -> None:
+    if chance is None:
+        return
+    pick_home = chance >= 0.5
+    pick = home_abbr if pick_home else away_abbr
+    pick_chance = chance if pick_home else 1 - chance
+    entry.update(pick=pick, pick_win_pct=round(pick_chance * 100), underdog_win_pct=round((1 - pick_chance) * 100))
+    sort_keys["_confidence"] = pick_chance
+    if margin is not None:
+        entry["predicted_line"] = _line(pick, margin)
+        sort_keys["_margin"] = abs(margin)
+
+
+def _add_predicted_score(entry: dict, sort_keys: dict, predicted: dict, home_abbr: str, away_abbr: str) -> None:
+    if predicted["home_score"] is None or predicted["away_score"] is None:
+        return
+    entry["predicted_score"] = f"{away_abbr} {predicted['away_score']:.1f}, {home_abbr} {predicted['home_score']:.1f}"
+    total = predicted["home_score"] + predicted["away_score"]
+    entry["predicted_total"] = round(total, 1)
+    sort_keys["_total"] = total
+
+
+def _add_betting_favorite(entry: dict, sort_keys: dict, event: dict, chance: float | None, home_abbr: str, away_abbr: str) -> None:
+    favorite = event.get("betting_favorite")
+    if favorite not in ("home", "away"):
+        return
+    entry["betting_favorite"] = home_abbr if favorite == "home" else away_abbr
+    if event.get("betting_favorite_moneyline") is None:
+        return
+    entry["betting_favorite_moneyline"] = event["betting_favorite_moneyline"]
+    if chance is not None:
+        sort_keys["_watch"] = chance if favorite == "home" else 1 - chance
 
 
 def _result(event: dict, home_abbr: str, away_abbr: str) -> dict:
@@ -142,7 +158,7 @@ def _in_range(entry: dict, low: int | None, high: int | None) -> bool:
 def _flag_matches(entry: dict, flag: str | None) -> bool:
     if not flag:
         return True
-    wanted = {"upset": {"UPSET"}, "upset_watch": {"UPSET WATCH"}, "any": {"UPSET", "UPSET WATCH"}}[flag]
+    wanted = {"upset": {game_list.UPSET}, "upset_watch": {game_list.UPSET_WATCH}, "any": {game_list.UPSET, game_list.UPSET_WATCH}}[flag]
     return entry.get("upset") in wanted
 
 
@@ -180,5 +196,5 @@ def summary(rows: list[dict]) -> dict:
         correct = sum(1 for r in graded if r["pick_correct"])
         result.update(graded=len(graded), correct=correct, accuracy_pct=round(100 * correct / len(graded), 1))
     upsets = [r.get("upset") for r in rows]
-    result.update(upsets=upsets.count("UPSET"), upset_watch=upsets.count("UPSET WATCH"))
+    result.update(upsets=upsets.count(game_list.UPSET), upset_watch=upsets.count(game_list.UPSET_WATCH))
     return result

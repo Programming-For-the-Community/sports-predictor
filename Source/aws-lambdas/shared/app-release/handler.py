@@ -19,11 +19,15 @@ logger = logging.getLogger("app-release")
 BUCKET = os.environ["MOBILE_RELEASES_BUCKET_NAME"]
 
 # SigV4 against the bucket's regional endpoint, so a presigned URL works
-# without a redirect from the global endpoint.
+# without a redirect from the global endpoint. The S3 HEAD is the only
+# network call; its timeouts and retries stay inside the Lambda's 10s.
 _s3 = boto3.client(
     "s3",
     region_name=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION"),
-    config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+    config=Config(
+        signature_version="s3v4", s3={"addressing_style": "virtual"},
+        connect_timeout=2, read_timeout=3, retries={"max_attempts": 2, "mode": "standard"},
+    ),
 )
 
 

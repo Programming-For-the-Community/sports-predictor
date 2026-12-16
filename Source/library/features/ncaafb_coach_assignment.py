@@ -26,13 +26,19 @@ def _entries_by_team_season(season_coaches: dict[int, list[dict]]) -> dict[tuple
     entries = defaultdict(list)
     for season, coaches in season_coaches.items():
         for coach in coaches:
-            name = _coach_name(coach)
-            if name is None:
-                continue
-            for entry in coach.get("seasons", []):
-                if entry.get("year") == season and entry.get("teamId") is not None:
-                    entries[(season, str(entry["teamId"]))].append((coach.get("hireDate") or "", name, entry.get("games") or 0))
+            for team_id, entry in _coach_season_entries(coach, season):
+                entries[(season, team_id)].append(entry)
     return {key: sorted(value) for key, value in entries.items()}
+
+
+def _coach_season_entries(coach: dict, season: int):
+    """(team_id, (hire_date, name, games)) for each team the coach led in `season`."""
+    name = _coach_name(coach)
+    if name is None:
+        return
+    for entry in coach.get("seasons", []):
+        if entry.get("year") == season and entry.get("teamId") is not None:
+            yield str(entry["teamId"]), (coach.get("hireDate") or "", name, entry.get("games") or 0)
 
 
 def _game_dates_by_team_season(events: list[dict]) -> dict[tuple[int, str], list[str]]:

@@ -313,8 +313,11 @@ class AuthRepository extends StateNotifier<AuthState> {
   /// was recorded yet.
   Future<DateTime?> sessionExpiresAt() async {
     if (state is! AuthAuthenticated) return null;
-    final raw = (await _prefsInstance).getString(rollingSession ? _lastActivityPrefsKey : _sessionRenewedAtPrefsKey);
-    return raw == null ? null : DateTime.parse(raw).add(rollingSession ? appInactivityTtl : sessionLifetime);
+    final key = rollingSession ? _lastActivityPrefsKey : _sessionRenewedAtPrefsKey;
+    final lifetime = rollingSession ? appInactivityTtl : sessionLifetime;
+    final raw = (await _prefsInstance).getString(key);
+    if (raw == null) return null;
+    return DateTime.parse(raw).add(lifetime);
   }
 
   Future<void> _persist(CognitoTokens tokens) async {

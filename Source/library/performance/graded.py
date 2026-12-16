@@ -29,30 +29,48 @@ def _side(event: dict, role: str) -> str | None:
 
 
 def _game_rows(base: dict, rows: list[dict], actual: dict, home: str, away: str) -> list[dict]:
-    graded = []
     win_row = latest_matching_row(rows, WIN_PROBABILITY_MODEL)
     chance = win_row["predicted_value"]["home_win_probability"] if win_row else None
-    if chance is not None:
-        picked_home = chance >= 0.5
-        graded.append({**base, "type": "win", "pick": home if picked_home else away,
-                       "confidence_pct": round(max(chance, 1 - chance) * 100), "_confidence": max(chance, 1 - chance),
-                       "correct": picked_home == actual["home_won"], "winner": home if actual["home_won"] else away})
+    graded = [_win_graded(base, chance, actual, home, away), _margin_graded(base, rows, chance, actual, home, away), _total_graded(base, rows, actual)]
+    return [row for row in graded if row is not None]
+
+
+def _win_graded(base: dict, chance: float | None, actual: dict, home: str, away: str) -> dict | None:
+    if chance is None:
+        return None
+    picked_home = chance >= 0.5
+    return {**base, "type": "win", "pick": home if picked_home else away,
+            "confidence_pct": round(max(chance, 1 - chance) * 100), "_confidence": max(chance, 1 - chance),
+            "correct": picked_home == actual["home_won"], "winner": home if actual["home_won"] else away}
+
+
+def _margin_line(result: float, home: str, away: str) -> str:
+    if result == 0:
+        return "TIE"
+    winner = home if result > 0 else away
+    return f"{winner} -{abs(result):g}"
+
+
+def _margin_graded(base: dict, rows: list[dict], chance: float | None, actual: dict, home: str, away: str) -> dict | None:
     margin_row = latest_matching_row(rows, SCORE_MODELS["margin"])
-    if margin_row is not None:
-        predicted = margin_row["predicted_value"]["value"]
-        picked = abs(predicted) * (1 if chance is None or chance >= 0.5 else -1)
-        result = actual["home_score"] - actual["away_score"]
-        signed_result = abs(result) * (1 if actual["home_won"] else -1)
-        pick = home if picked >= 0 else away
-        graded.append({**base, "type": "margin", "prediction": f"{pick} -{abs(predicted):.1f}", "predicted": round(abs(predicted), 1),
-                       "actual": "TIE" if result == 0 else f"{home if result > 0 else away} -{abs(result):g}",
-                       "error": round(abs(signed_result - picked), 1)})
+    if margin_row is None:
+        return None
+    predicted = margin_row["predicted_value"]["value"]
+    picked = abs(predicted) * (1 if chance is None or chance >= 0.5 else -1)
+    result = actual["home_score"] - actual["away_score"]
+    signed_result = abs(result) * (1 if actual["home_won"] else -1)
+    pick = home if picked >= 0 else away
+    return {**base, "type": "margin", "prediction": f"{pick} -{abs(predicted):.1f}", "predicted": round(abs(predicted), 1),
+            "actual": _margin_line(result, home, away), "error": round(abs(signed_result - picked), 1)}
+
+
+def _total_graded(base: dict, rows: list[dict], actual: dict) -> dict | None:
     home_row, away_row = latest_matching_row(rows, SCORE_MODELS["home_score"]), latest_matching_row(rows, SCORE_MODELS["away_score"])
-    if home_row is not None and away_row is not None:
-        total = home_row["predicted_value"]["value"] + away_row["predicted_value"]["value"]
-        actual_total = actual["home_score"] + actual["away_score"]
-        graded.append({**base, "type": "total", "predicted": round(total, 1), "actual": actual_total, "error": round(abs(total - actual_total), 1)})
-    return graded
+    if home_row is None or away_row is None:
+        return None
+    total = home_row["predicted_value"]["value"] + away_row["predicted_value"]["value"]
+    actual_total = actual["home_score"] + actual["away_score"]
+    return {**base, "type": "total", "predicted": round(total, 1), "actual": actual_total, "error": round(abs(total - actual_total), 1)}
 
 
 def _player_rows(base: dict, rows: list[dict], stat_rows: list[dict], names: dict, entities: dict) -> list[dict]:
