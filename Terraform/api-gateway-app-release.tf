@@ -73,6 +73,9 @@ resource "aws_api_gateway_integration_response" "mobile_release_cors" {
   http_method = aws_api_gateway_method.mobile_release_cors.http_method
   status_code = aws_api_gateway_method_response.mobile_release_cors.status_code
 
+  # API Gateway refuses an integration response before its integration exists.
+  depends_on = [aws_api_gateway_integration.mobile_release_cors]
+
   response_parameters = {
     "method.response.header.Access-Control-Allow-Headers" = "'Content-Type,Authorization'"
     "method.response.header.Access-Control-Allow-Methods" = "'GET,OPTIONS'"
