@@ -12,9 +12,8 @@
 # published APK, so users are only prompted when the app itself changes.
 #
 # Needs these repository secrets (see Source/front-end/android/README.md):
-# ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD;
-# and the repository variables ANDROID_KEY_ALIAS and
-# ANDROID_SIGNING_CERT_SHA256.
+# ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD,
+# ANDROID_SIGNING_CERT_SHA256; and the repository variable ANDROID_KEY_ALIAS.
 
 name: Mobile Hosting
 
@@ -211,10 +210,10 @@ jobs:
       - name: Verify APK signer
         if: steps.version.outputs.released == 'true'
         env:
-          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+          EXPECTED_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
         run: |
           if [ -z "$EXPECTED_CERT_SHA256" ]; then
-            echo "::error::Repository variable ANDROID_SIGNING_CERT_SHA256 is not set -- see Source/front-end/android/README.md"
+            echo "::error::Repository secret ANDROID_SIGNING_CERT_SHA256 is not set -- see Source/front-end/android/README.md"
             exit 1
           fi
           build_tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"

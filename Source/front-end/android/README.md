@@ -39,7 +39,7 @@ has to uninstall and reinstall, so keep an offline backup.
    | `ANDROID_KEYSTORE_PASSWORD` | secret | the keystore password |
    | `ANDROID_KEY_PASSWORD` | secret | the key password (the same as the keystore's for a PKCS12 keystore) |
    | `ANDROID_KEY_ALIAS` | variable | `sports-predictor` |
-   | `ANDROID_SIGNING_CERT_SHA256` | variable | the certificate's SHA-256, lowercase hex without colons (below) |
+   | `ANDROID_SIGNING_CERT_SHA256` | secret | the certificate's SHA-256, lowercase hex without colons (below) |
 
    The certificate's SHA-256 is the `SHA256:` line of
    `keytool -list -v -keystore sports-predictor-release.jks -alias sports-predictor`.
