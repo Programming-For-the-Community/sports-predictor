@@ -219,10 +219,13 @@ jobs:
           build_tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           apk=Source/front-end/build/app/outputs/flutter-apk/app-release.apk
           certs="$("$build_tools/apksigner" verify --min-sdk-version 24 --print-certs "$apk")"
-          signers="$(echo "$certs" | grep -c 'certificate SHA-256 digest:' || true)"
-          actual="$(echo "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | tr -d ': ' | tr 'A-F' 'a-f')"
-          expected="$(echo "$EXPECTED_CERT_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')"
+          digests="$(echo "$certs" | grep 'certificate SHA-256 digest:' || true)"
+          signers="$(echo "$digests" | grep -c . || true)"
+          actual="$(echo "$digests" | head -1 | sed 's/.*certificate SHA-256 digest: *//' | tr -d ': \r' | tr 'A-F' 'a-f')"
+          expected="$(echo "$EXPECTED_CERT_SHA256" | tr -d ': \r' | tr 'A-F' 'a-f')"
           if [ "$signers" != "1" ] || [ "$actual" != "$expected" ]; then
+            echo "apksigner digest lines:"
+            echo "$digests"
             echo "::error::APK signer certificate $actual ($signers signer(s)) does not match ANDROID_SIGNING_CERT_SHA256"
             exit 1
           fi
