@@ -108,7 +108,7 @@ jobs:
       # does run this same setup first). Version matches frontend_deploy.yml/
       # app_deploy.yml's own FLUTTER_VERSION.
       - name: Set up Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.29.3'
           channel: stable
@@ -250,7 +250,7 @@ jobs:
           echo "::endgroup::"
 
       - name: SonarQube Cloud Scan
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
