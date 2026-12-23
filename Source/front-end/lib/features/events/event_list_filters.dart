@@ -13,7 +13,8 @@ class KickoffSlot {
   /// Local hour of day, 0-23.
   final int hour;
 
-  /// "3:30 PM" when every game in the hour shares one kickoff time, else "3 PM".
+  /// "3:30 PM" when every game in the hour shares that kickoff time; "3 PM"
+  /// when they all start on the hour or at different times.
   final String label;
 }
 
@@ -36,9 +37,8 @@ List<KickoffSlot> kickoffSlots(List<SportEvent> events) {
     for (final hour in hours)
       KickoffSlot(
         hour: hour,
-        label: minutesByHour[hour]!.length == 1
-            ? clockLabel(DateTime(2000, 1, 1, hour, minutesByHour[hour]!.single))
-            : clockLabel(DateTime(2000, 1, 1, hour)).replaceFirst(':00', ''),
+        label: clockLabel(DateTime(2000, 1, 1, hour, minutesByHour[hour]!.length == 1 ? minutesByHour[hour]!.single : 0))
+            .replaceFirst(':00', ''),
       ),
   ];
 }

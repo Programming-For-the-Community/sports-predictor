@@ -75,7 +75,7 @@ void main() {
       ]);
 
       expect(slots.map((s) => s.hour), [12, 15, 19]);
-      expect(slots.map((s) => s.label), ['12 PM', '3:30 PM', '7:00 PM']);
+      expect(slots.map((s) => s.label), ['12 PM', '3:30 PM', '7 PM']);
     });
 
     test('skips an event with no kickoff time', () {
