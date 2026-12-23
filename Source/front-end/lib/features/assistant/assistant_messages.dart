@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text_styles.dart';
 import 'assistant_markdown.dart';
 import 'assistant_models.dart';
+import 'assistant_table_preview.dart' show predictionTools;
 
 /// The conversation: the user's questions right-aligned, answers in cards
 /// with a quiet "FROM" line naming what they were read from, a progress line
@@ -116,7 +117,7 @@ class _Answer extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SelectionArea(child: AssistantMarkdown(message.text)),
+          SelectionArea(child: AssistantMarkdown(message.text, fromPredictions: message.sources.any(predictionTools.contains))),
           if (message.sources.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text('FROM · ${message.sources.map(_sourceLabel).join(' · ')}', style: AppTextStyles.microLabel(color: AppColors.inkSub)),

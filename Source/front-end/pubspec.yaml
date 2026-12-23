@@ -53,6 +53,7 @@ dependencies:
   home_widget: ^0.9.2+1
   markdown: ^7.3.0
   cronet_http: ^1.6.0
+  two_dimensional_scrollables: ^0.3.7
 
 dev_dependencies:
   flutter_test:

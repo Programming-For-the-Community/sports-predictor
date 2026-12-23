@@ -6,3 +6,4 @@
 Press and hold a team's abbreviation to see its full team or school name.
 App updates now download securely for signed-in users.
 Start-time filters now show times the same way, like 7 PM and 7:30 PM.
+Assistant answers with several predictions now show as cards. Tap any table to see it all, sort it, or copy it.

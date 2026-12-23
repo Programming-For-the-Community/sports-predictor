@@ -65,10 +65,10 @@ UNFINISHED_MESSAGE = "I couldn't finish that just now. Please ask again."
 UNSAVED_MESSAGE = "I couldn't save that just now. Please ask again."
 
 
-# The chat card fits AssistantMarkdown.fittedTableColumns (3) columns and
-# scrolls wider tables sideways; past this many, a table is sent back once to
-# be narrowed, then kept as it is. Columns the user names are never narrowed.
-MAX_TABLE_COLUMNS = 5
+# The chat card previews a table's leading columns and opens the rest in a
+# full view; past this many, a table is sent back once to be narrowed, then
+# kept as it is. Columns the user names are never narrowed.
+MAX_TABLE_COLUMNS = 8
 NARROW_IT = (f"A table in that answer has more than {MAX_TABLE_COLUMNS} columns, too wide for the chat window. Rewrite it as one table "
              f"with at most {MAX_TABLE_COLUMNS} columns: drop the columns the question doesn't need (a column that is the same on every "
              "row becomes a word in the headline). Never split the rows' fields across two tables. Keep every figure exactly as the tools gave it.")
